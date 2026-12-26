@@ -25,6 +25,12 @@ const authorFieldsFor = (user) =>
 const reviewerFieldsFor = (user) =>
   user?.role === "admin" ? "name email" : "name";
 
+// Who rejected an author's changes, for responses that include them
+const changesReviewerFor = (user) => ({
+  path: "pendingChanges.reviewedBy",
+  select: reviewerFieldsFor(user),
+});
+
 // Get all articles with pagination
 export const getArticles = async (req, res, next) => {
   try {
@@ -130,6 +136,7 @@ export const getUserArticles = async (req, res, next) => {
         .skip(skip)
         .limit(limit)
         .populate("author", authorFieldsFor(req.user)) // Populate author details
+        .populate(changesReviewerFor(req.user))
         .select(canViewAll ? "-__v +pendingChanges" : "-__v"),
       Article.countDocuments(query),
     ]);
@@ -145,6 +152,7 @@ export const getUserArticles = async (req, res, next) => {
 const findVisibleArticle = async (filter, user) => {
   const article = await Article.findOne(filter)
     .populate("author", authorFieldsFor(user)) // Populate author details
+    .populate(changesReviewerFor(user))
     .select("-__v +pendingChanges");
   const canViewAll = canViewUnapproved(user, article?.author?._id);
   if (!article || (article.status !== "approved" && !canViewAll)) {
@@ -335,6 +343,7 @@ export const getMyArticles = async (req, res, next) => {
         .limit(limit)
         .populate("author", "name email role")
         .populate("reviewedBy", reviewerFieldsFor(req.user))
+        .populate(changesReviewerFor(req.user))
         .select("-__v +pendingChanges"),
       Article.countDocuments(query),
     ]);
@@ -376,6 +385,35 @@ export const submitForReview = async (req, res, next) => {
       message: "Article submitted for review",
       article,
     });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Withdraw changes waiting for review (Author only)
+export const withdrawChanges = async (req, res, next) => {
+  try {
+    const article = await Article.findById(req.params.id);
+
+    if (!article) throw createError(404, "Article not found");
+
+    // Check ownership
+    if (article.author.toString() !== req.user._id.toString()) {
+      throw createError(403, "You can only withdraw changes to your own articles");
+    }
+
+    const updatedArticle = await Article.findOneAndUpdate(
+      { _id: article._id, "pendingChanges.status": "pending" },
+      { $unset: { pendingChanges: 1 } },
+      { returnDocument: "after", timestamps: false },
+    )
+      .populate("author", "name email role")
+      .select("-__v");
+    if (!updatedArticle) {
+      throw createError(400, "No changes are waiting for review");
+    }
+
+    res.json({ message: "Changes withdrawn", article: updatedArticle });
   } catch (err) {
     next(err);
   }
@@ -495,6 +533,30 @@ const approveChanges = async (article, revision, reviewer) => {
   }
 };
 
+// Reject waiting changes, leaving the live article as it is
+const rejectChanges = async (article, revision, reason, reviewer) => {
+  checkRevision(article.pendingChanges, revision);
+
+  const updatedArticle = await Article.findOneAndUpdate(
+    {
+      _id: article._id,
+      "pendingChanges.revision": revision,
+      "pendingChanges.status": "pending",
+    },
+    {
+      $set: {
+        "pendingChanges.status": "rejected",
+        "pendingChanges.rejectionReason": reason,
+        "pendingChanges.reviewedAt": new Date(),
+        "pendingChanges.reviewedBy": reviewer._id,
+      },
+    },
+    { returnDocument: "after", runValidators: true, timestamps: false },
+  ).select("+pendingChanges");
+  if (!updatedArticle) throw createOutdatedReview();
+  return updatedArticle;
+};
+
 // Approve an article, or the changes waiting for it (Admin only)
 export const approveArticle = async (req, res, next) => {
   try {
@@ -537,7 +599,7 @@ export const approveArticle = async (req, res, next) => {
   }
 };
 
-// Reject article (Admin only)
+// Reject an article, or the changes waiting for it (Admin only)
 export const rejectArticle = async (req, res, next) => {
   try {
     const { reason, revision } = req.body;
@@ -546,12 +608,27 @@ export const rejectArticle = async (req, res, next) => {
       throw createError(400, "Rejection reason is required");
     }
 
-    const article = await Article.findById(req.params.id);
+    const article = await Article.findById(req.params.id).select(
+      "+pendingChanges",
+    );
 
     if (!article) throw createError(404, "Article not found");
 
+    if (article.pendingChanges?.status === "pending") {
+      const updatedArticle = await rejectChanges(
+        article,
+        revision,
+        reason,
+        req.user,
+      );
+      await updatedArticle.populate("author", "name email role");
+      await updatedArticle.populate("reviewedBy", "name email");
+      await updatedArticle.populate(changesReviewerFor(req.user));
+      return res.json({ message: "Changes rejected", article: updatedArticle });
+    }
+
     if (article.status !== "pending") {
-      throw createError(400, "Can only reject articles with pending status");
+      throw createError(400, "Can only reject articles or changes that are waiting for review");
     }
 
     const reviewedArticle = await reviewNewArticle(article, revision, {

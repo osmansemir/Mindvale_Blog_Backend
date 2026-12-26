@@ -6,12 +6,14 @@ import {
   createDraft,
   edit,
   publish,
+  reject,
   reviewQueue,
   submit,
 } from "./helpers/articles.js";
 
 useApi();
 
+const REASON = "Please add more details";
 const SECRET = "Unreviewed secret title";
 
 let author;
@@ -37,6 +39,16 @@ const get = async (path, user) => {
 };
 
 const read = (user) => get(`/articles/by-id/${article._id}`, user);
+
+const rejectLatest = async () => {
+  const [item] = await reviewQueue(admin);
+  return reject(admin, article, REASON, item.revision);
+};
+
+const withdraw = (user) =>
+  request("DELETE", `/articles/${article._id}/pending-changes`, {
+    token: user?.token,
+  });
 
 const approveLatest = async () => {
   const [item] = await reviewQueue(admin);
@@ -268,5 +280,137 @@ describe("approving waiting changes", () => {
 
   test("is refused when nothing is waiting", async () => {
     assert.equal((await approve(admin, article, "any")).status, 400);
+  });
+});
+
+describe("rejecting waiting changes", () => {
+  test("leaves the live article as it was and empties the queue", async () => {
+    await edit(author, article, { title: SECRET });
+    const before = await read();
+
+    const { status, body } = await rejectLatest();
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.equal(body.article.status, "approved");
+    assert.deepEqual(await read(), before);
+    assert.deepEqual(await reviewQueue(admin), []);
+  });
+
+  test("shows the author the changes, the reason and who rejected them", async () => {
+    await edit(author, article, { title: SECRET });
+    await rejectLatest();
+
+    const [mine] = (await get("/articles/my/articles", author)).data;
+    for (const seen of [mine, await read(author)]) {
+      const { pendingChanges } = seen;
+      assert.equal(pendingChanges.status, "rejected");
+      assert.equal(pendingChanges.rejectionReason, REASON);
+      assert.deepEqual(pendingChanges.changes, { title: SECRET });
+      assert.deepEqual(pendingChanges.reviewedBy, {
+        _id: admin.id,
+        name: "Test admin",
+      });
+    }
+    assert.equal("pendingChanges" in (await read()), false);
+    assert.equal("pendingChanges" in (await read(otherAuthor)), false);
+  });
+
+  test("shows admins the reviewer's email", async () => {
+    await edit(author, article, { title: SECRET });
+
+    const { body } = await rejectLatest();
+    for (const seen of [body.article, await read(admin)]) {
+      assert.equal(seen.pendingChanges.reviewedBy.email, admin.email);
+    }
+  });
+
+  test("needs a valid reason", async () => {
+    await edit(author, article, { title: SECRET });
+    const [{ revision }] = await reviewQueue(admin);
+
+    for (const reason of [undefined, "Too short"]) {
+      const { status } = await reject(admin, article, reason, revision);
+      assert.equal(status, 400);
+    }
+    assert.equal((await reviewQueue(admin)).length, 1);
+  });
+
+  test("is refused without the latest revision", async () => {
+    await edit(author, article, { title: "Reviewed title" });
+    const [{ revision }] = await reviewQueue(admin);
+    await edit(author, article, { title: SECRET });
+
+    assert.equal((await reject(admin, article, REASON)).status, 400);
+    const outdated = await reject(admin, article, REASON, revision);
+    assert.equal(outdated.status, 409);
+    assert.equal((await read(author)).pendingChanges.status, "pending");
+  });
+
+  test("is only for admins", async () => {
+    await edit(author, article, { title: SECRET });
+    const { revision } = (await read(author)).pendingChanges;
+
+    const { status } = await reject(otherAuthor, article, REASON, revision);
+    assert.equal(status, 403);
+  });
+
+  test("cannot be repeated or followed by an approval", async () => {
+    await edit(author, article, { title: SECRET });
+    const [{ revision }] = await reviewQueue(admin);
+    await reject(admin, article, REASON, revision);
+
+    assert.equal((await reject(admin, article, REASON, revision)).status, 400);
+    assert.equal((await approve(admin, article, revision)).status, 400);
+    assert.equal((await read()).title, "Original title");
+  });
+
+  test("editing again queues the revised changes and clears the reason", async () => {
+    await edit(author, article, { title: "First try", tags: ["new"] });
+    await rejectLatest();
+
+    const { status, body } = await edit(author, article, {
+      title: "Second try",
+    });
+    assert.equal(status, 202);
+    assert.equal(body.pendingChanges.status, "pending");
+    assert.equal("rejectionReason" in body.pendingChanges, false);
+    assert.equal("reviewedBy" in body.pendingChanges, false);
+
+    const [item] = await reviewQueue(admin);
+    assert.deepEqual(item.pendingChanges.changes, {
+      title: "Second try",
+      tags: ["new"],
+    });
+  });
+});
+
+describe("withdrawing waiting changes", () => {
+  test("discards them and empties the queue", async () => {
+    const before = await read(author);
+    await edit(author, article, { title: SECRET });
+
+    const { status, body } = await withdraw(author);
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.equal("pendingChanges" in body.article, false);
+    assert.deepEqual(await read(author), before);
+    assert.deepEqual(await reviewQueue(admin), []);
+  });
+
+  test("is only for the article's author", async () => {
+    await edit(author, article, { title: SECRET });
+
+    assert.equal((await withdraw(undefined)).status, 401);
+    assert.equal((await withdraw(otherAuthor)).status, 403);
+    assert.equal((await withdraw(admin)).status, 403);
+    assert.equal((await reviewQueue(admin)).length, 1);
+  });
+
+  test("is refused when nothing is waiting", async () => {
+    const nothing = await withdraw(author);
+    assert.equal(nothing.status, 400);
+    assert.match(nothing.body.message, /No changes are waiting for review/);
+
+    await edit(author, article, { title: SECRET });
+    await rejectLatest();
+    assert.equal((await withdraw(author)).status, 400);
   });
 });

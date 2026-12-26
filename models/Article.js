@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-// An author's edits to an approved article, waiting for an admin's review
+// An author's edits to an approved article, waiting for review or rejected
 const pendingChangesSchema = new mongoose.Schema(
   {
     // Proposed values, only for the fields that differ from the live article
@@ -14,8 +14,12 @@ const pendingChangesSchema = new mongoose.Schema(
     },
     // Replaced on every edit, so a review can name the version it is about
     revision: { type: String, required: true },
-    status: { type: String, enum: ["pending"], default: "pending" },
+    status: { type: String, enum: ["pending", "rejected"], default: "pending" },
     submittedAt: { type: Date, required: true },
+    // Set when an admin rejects the changes
+    rejectionReason: String,
+    reviewedAt: Date,
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
   { _id: false },
 );

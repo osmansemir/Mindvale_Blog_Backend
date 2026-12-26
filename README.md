@@ -414,7 +414,7 @@ Authorization: Bearer <token>
 
 **Notes:**
 - Authors can only update their own articles. Admins can update any article, and their edits go live immediately.
-- Editing again updates the same waiting changes. Only fields that differ from the live article are kept, so sending a field's live value takes it out. An edit form should therefore start from the waiting values.
+- Editing again updates the same waiting changes. Only fields that differ from the live article are kept, so sending a field's live value takes it out. If nothing is left to review, the response is `200` without `pendingChanges`. An edit form should therefore start from the waiting values.
 - `409` means the article changed during the edit. Nothing was saved, so load it again and retry.
 
 **Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`
@@ -629,7 +629,7 @@ Approves a new article, or applies the changes waiting for an approved one.
 - `revision` comes from the review queue. It is required for changes and optional for new articles. Without it, a new article is approved as it is now, even if the author edited it after you looked
 - Admin role required
 
-**Errors:** `409` if the author has edited since that `revision`, or if another article has taken the new slug. Nothing is changed in either case.
+**Errors:** `409` if the article was edited or reviewed since that `revision`, or if another article has taken the new slug. Nothing is changed in either case.
 
 ---
 
@@ -818,7 +818,7 @@ Author edits an approved article
      └──→ Author withdraws ─→ Changes are discarded
 ```
 
-The article keeps the status `approved` and its current slug throughout. Edits by admins go live immediately.
+The article keeps the status `approved` throughout, and its current slug until a new one is approved. Edits by admins go live immediately.
 
 ### Status Descriptions
 
@@ -865,11 +865,12 @@ All errors follow this format:
 
 - `200` - Success
 - `201` - Created
+- `202` - Accepted (the changes are waiting for review)
 - `400` - Bad Request (validation error)
 - `401` - Unauthorized (no token or invalid token)
 - `403` - Forbidden (insufficient permissions)
 - `404` - Not Found
-- `409` - Conflict (the article changed since you loaded it, or its new slug is taken)
+- `409` - Conflict (the article changed since you loaded it, or the slug in the changes being approved is taken)
 - `429` - Too Many Requests (rate limit exceeded)
 - `500` - Internal Server Error
 

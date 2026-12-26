@@ -257,7 +257,7 @@ describe("approving waiting changes", () => {
 
     const { status, body } = await approve(admin, article, revision);
     assert.equal(status, 409);
-    assert.match(body.message, /edited after you opened it/);
+    assert.match(body.message, /edited or reviewed after you opened it/);
     assert.deepEqual(await read(author), before);
     assert.equal((await read()).title, "Original title");
   });

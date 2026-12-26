@@ -240,6 +240,7 @@ const queueChanges = async (article, edit) => {
       _id: article._id,
       // Matches only if nobody edited or reviewed the changes since they were read
       "pendingChanges.revision": pendingChanges?.revision ?? null,
+      "pendingChanges.status": pendingChanges?.status ?? null,
     },
     update,
     // The live article is unchanged, so its updatedAt stays as it is
@@ -295,7 +296,14 @@ export const updateArticle = async (req, res, next) => {
 
     const updatedArticle = await Article.findOneAndUpdate(
       // An approval in the meantime must not let this edit skip the review
-      { _id: article._id, status: article.status },
+      {
+        _id: article._id,
+        // Articles stored before statuses existed count as drafts
+        status:
+          article.status === "draft"
+            ? { $in: ["draft", null] }
+            : article.status,
+      },
       updateData,
       { returnDocument: "after", runValidators: true }, // return the updated doc
     )
@@ -419,8 +427,9 @@ export const withdrawChanges = async (req, res, next) => {
   }
 };
 
-// Every edit of a new article moves updatedAt, so it identifies the version
-const getArticleRevision = (article) => article.updatedAt.toISOString();
+// Every edit of a new article sets updatedAt, so it identifies the version
+const getArticleRevision = (article) =>
+  article.updatedAt?.toISOString() ?? "never-updated";
 
 // Get new articles and changes waiting for review (Admin only)
 export const getPendingArticles = async (req, res, next) => {
@@ -472,15 +481,20 @@ export const getPendingArticles = async (req, res, next) => {
 const createOutdatedReview = () =>
   createError(
     409,
-    "This was edited after you opened it. Review the latest version.",
+    "This was edited or reviewed after you opened it. Load the latest version.",
   );
 
-// Refuse a review of waiting changes unless it is about their latest version
-const checkRevision = (pendingChanges, revision) => {
-  if (!revision) {
-    throw createError(400, "The revision you reviewed is required");
+const hasWaitingChanges = (article) =>
+  article.pendingChanges?.status === "pending";
+
+// Load an article that is new, or has changes, waiting for review
+const findArticleToReview = async (id) => {
+  const article = await Article.findById(id).select("+pendingChanges");
+  if (!article) throw createError(404, "Article not found");
+  if (article.status !== "pending" && !hasWaitingChanges(article)) {
+    throw createError(400, "Nothing is waiting for review on this article");
   }
-  if (revision !== pendingChanges.revision) throw createOutdatedReview();
+  return article;
 };
 
 /**
@@ -495,7 +509,7 @@ const reviewNewArticle = async (article, revision, review) => {
     {
       _id: article._id,
       status: "pending",
-      ...(revision && { updatedAt: article.updatedAt }),
+      ...(revision && { updatedAt: article.updatedAt ?? null }),
     },
     review,
     { returnDocument: "after", runValidators: true },
@@ -504,26 +518,32 @@ const reviewNewArticle = async (article, revision, review) => {
   return reviewedArticle;
 };
 
+// Approve or reject waiting changes, only if the revision is their latest
+const reviewChanges = async (article, revision, review, options) => {
+  if (!revision) {
+    throw createError(400, "The revision you reviewed is required");
+  }
+  const reviewedArticle = await Article.findOneAndUpdate(
+    {
+      _id: article._id,
+      "pendingChanges.revision": revision,
+      "pendingChanges.status": "pending",
+    },
+    review,
+    { returnDocument: "after", runValidators: true, ...options },
+  ).select("+pendingChanges");
+  if (!reviewedArticle) throw createOutdatedReview();
+  return reviewedArticle;
+};
+
 // Apply waiting changes to the live article
 const approveChanges = async (article, revision, reviewer) => {
-  checkRevision(article.pendingChanges, revision);
   const { changes } = article.toObject().pendingChanges;
-
   try {
-    const updatedArticle = await Article.findOneAndUpdate(
-      {
-        _id: article._id,
-        "pendingChanges.revision": revision,
-        "pendingChanges.status": "pending",
-      },
-      {
-        $set: { ...changes, reviewedAt: new Date(), reviewedBy: reviewer._id },
-        $unset: { pendingChanges: 1 },
-      },
-      { returnDocument: "after", runValidators: true },
-    );
-    if (!updatedArticle) throw createOutdatedReview();
-    return updatedArticle;
+    return await reviewChanges(article, revision, {
+      $set: { ...changes, reviewedAt: new Date(), reviewedBy: reviewer._id },
+      $unset: { pendingChanges: 1 },
+    });
   } catch (err) {
     if (err.code !== 11000) throw err;
     throw createError(
@@ -534,15 +554,10 @@ const approveChanges = async (article, revision, reviewer) => {
 };
 
 // Reject waiting changes, leaving the live article as it is
-const rejectChanges = async (article, revision, reason, reviewer) => {
-  checkRevision(article.pendingChanges, revision);
-
-  const updatedArticle = await Article.findOneAndUpdate(
-    {
-      _id: article._id,
-      "pendingChanges.revision": revision,
-      "pendingChanges.status": "pending",
-    },
+const rejectChanges = (article, revision, reason, reviewer) =>
+  reviewChanges(
+    article,
+    revision,
     {
       $set: {
         "pendingChanges.status": "rejected",
@@ -551,48 +566,35 @@ const rejectChanges = async (article, revision, reason, reviewer) => {
         "pendingChanges.reviewedBy": reviewer._id,
       },
     },
-    { returnDocument: "after", runValidators: true, timestamps: false },
-  ).select("+pendingChanges");
-  if (!updatedArticle) throw createOutdatedReview();
-  return updatedArticle;
-};
+    { timestamps: false },
+  );
+
+const populateReview = (article, user) =>
+  article.populate([
+    { path: "author", select: "name email role" },
+    { path: "reviewedBy", select: reviewerFieldsFor(user) },
+    changesReviewerFor(user),
+  ]);
 
 // Approve an article, or the changes waiting for it (Admin only)
 export const approveArticle = async (req, res, next) => {
   try {
     const { revision } = req.body;
-    const article = await Article.findById(req.params.id).select(
-      "+pendingChanges",
-    );
+    const article = await findArticleToReview(req.params.id);
+    const isChange = hasWaitingChanges(article);
 
-    if (!article) throw createError(404, "Article not found");
-
-    if (article.pendingChanges?.status === "pending") {
-      const updatedArticle = await approveChanges(article, revision, req.user);
-      await updatedArticle.populate("author", "name email role");
-      await updatedArticle.populate("reviewedBy", "name email");
-      return res.json({
-        message: "Changes approved successfully",
-        article: updatedArticle,
-      });
-    }
-
-    if (article.status !== "pending") {
-      throw createError(400, "Can only approve articles or changes that are waiting for review");
-    }
-
-    const reviewedArticle = await reviewNewArticle(article, revision, {
-      status: "approved",
-      reviewedAt: new Date(),
-      reviewedBy: req.user._id,
-      rejectionReason: null,
-    });
-    await reviewedArticle.populate("author", "name email role");
-    await reviewedArticle.populate("reviewedBy", "name email");
+    const reviewedArticle = isChange
+      ? await approveChanges(article, revision, req.user)
+      : await reviewNewArticle(article, revision, {
+          status: "approved",
+          reviewedAt: new Date(),
+          reviewedBy: req.user._id,
+          rejectionReason: null,
+        });
 
     res.json({
-      message: "Article approved successfully",
-      article: reviewedArticle,
+      message: `${isChange ? "Changes" : "Article"} approved successfully`,
+      article: await populateReview(reviewedArticle, req.user),
     });
   } catch (err) {
     next(err);
@@ -608,41 +610,21 @@ export const rejectArticle = async (req, res, next) => {
       throw createError(400, "Rejection reason is required");
     }
 
-    const article = await Article.findById(req.params.id).select(
-      "+pendingChanges",
-    );
+    const article = await findArticleToReview(req.params.id);
+    const isChange = hasWaitingChanges(article);
 
-    if (!article) throw createError(404, "Article not found");
-
-    if (article.pendingChanges?.status === "pending") {
-      const updatedArticle = await rejectChanges(
-        article,
-        revision,
-        reason,
-        req.user,
-      );
-      await updatedArticle.populate("author", "name email role");
-      await updatedArticle.populate("reviewedBy", "name email");
-      await updatedArticle.populate(changesReviewerFor(req.user));
-      return res.json({ message: "Changes rejected", article: updatedArticle });
-    }
-
-    if (article.status !== "pending") {
-      throw createError(400, "Can only reject articles or changes that are waiting for review");
-    }
-
-    const reviewedArticle = await reviewNewArticle(article, revision, {
-      status: "rejected",
-      reviewedAt: new Date(),
-      reviewedBy: req.user._id,
-      rejectionReason: reason,
-    });
-    await reviewedArticle.populate("author", "name email role");
-    await reviewedArticle.populate("reviewedBy", "name email");
+    const reviewedArticle = isChange
+      ? await rejectChanges(article, revision, reason, req.user)
+      : await reviewNewArticle(article, revision, {
+          status: "rejected",
+          reviewedAt: new Date(),
+          reviewedBy: req.user._id,
+          rejectionReason: reason,
+        });
 
     res.json({
-      message: "Article rejected",
-      article: reviewedArticle,
+      message: `${isChange ? "Changes" : "Article"} rejected`,
+      article: await populateReview(reviewedArticle, req.user),
     });
   } catch (err) {
     next(err);

@@ -47,7 +47,7 @@ A comprehensive RESTful API for a blog platform with authentication, role-based 
 
 ## 🛠️ Tech Stack
 
-- **Runtime:** Node.js v24.9.0
+- **Runtime:** Node.js 24
 - **Framework:** Express.js 5.1.0
 - **Database:** MongoDB (Mongoose 8.19.1)
 - **Authentication:** JWT (jsonwebtoken 9.0.2)
@@ -60,7 +60,7 @@ A comprehensive RESTful API for a blog platform with authentication, role-based 
 
 ### Prerequisites
 
-- Node.js v24.9.0 or higher
+- Node.js 24 (declared under `engines` in `package.json`)
 - MongoDB database (local or Atlas)
 - pnpm (recommended) or npm
 
@@ -88,7 +88,15 @@ pnpm dev
 
 ```bash
 pnpm dev      # Start development server with nodemon
+pnpm start    # Start the server
+pnpm test     # Run the API tests
 ```
+
+### Running the Tests
+
+`pnpm test` runs the whole suite against the real API with a temporary MongoDB database. It needs no `.env` file, secrets or running database. The first run downloads a MongoDB binary (about 90 MB) and caches it.
+
+The same suite runs on GitHub for every pull request and every push to `main`.
 
 ## 🔐 Environment Variables
 

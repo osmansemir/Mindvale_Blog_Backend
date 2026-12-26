@@ -98,22 +98,57 @@ describe("registration", () => {
     ]);
   });
 
-  test("a password has 8 to 100 characters, spaces included", async () => {
-    const registerWith = (length) =>
-      register({
-        ...jane,
-        email: `length${length}@example.com`,
-        password: ` ${"x".repeat(length - 2)} `,
-      });
-
-    assert.equal((await registerWith(8)).status, 201);
-    assert.equal((await registerWith(100)).status, 201);
-    assertInvalid(await registerWith(7), [
+  test("a password has at least 8 characters, spaces included", async () => {
+    const seven = await register({ ...jane, password: " passw " });
+    assertInvalid(seven, [
       { field: "password", message: "Password must be at least 8 characters" },
     ]);
-    assertInvalid(await registerWith(101), [
-      { field: "password", message: "Password must not exceed 100 characters" },
-    ]);
+
+    const eight = await register({ ...jane, password: " passwo " });
+    assert.equal(eight.status, 201);
+  });
+
+  test("a password has at most 72 bytes", async () => {
+    const tooLong = {
+      "73 one-byte characters": "x".repeat(73),
+      "37 two-byte characters": "é".repeat(37),
+      "19 four-byte characters": "😀".repeat(19),
+      "72 characters and a space": `${"x".repeat(72)} `,
+    };
+    for (const [name, password] of Object.entries(tooLong)) {
+      const response = await register({ ...jane, password });
+      assert.equal(response.status, 400, name);
+      assertInvalid(response, [
+        { field: "password", message: "Password must not exceed 72 bytes" },
+      ]);
+    }
+  });
+
+  test("every character of the longest passwords counts", async () => {
+    const longest = {
+      "ascii@example.com": "x".repeat(72),
+      "accents@example.com": "é".repeat(36),
+      "emoji@example.com": "😀".repeat(18),
+    };
+    for (const [email, password] of Object.entries(longest)) {
+      assert.equal((await register({ ...jane, email, password })).status, 201);
+      assert.equal((await login({ email, password })).status, 200);
+
+      const shortened = [...password].slice(0, -1).join("");
+      const { status } = await login({ email, password: shortened });
+      assert.equal(status, 400);
+    }
+  });
+
+  test("a password cannot be made only of spaces", async () => {
+    for (const password of [" ".repeat(8), "\t\n".repeat(4)]) {
+      assertInvalid(await register({ ...jane, password }), [
+        {
+          field: "password",
+          message: "Password must not be made only of spaces",
+        },
+      ]);
+    }
   });
 
   test("badly formatted fields are reported with the reason", async () => {
@@ -150,6 +185,18 @@ describe("login", () => {
     });
     assert.equal(status, 200);
     assert.equal(body.user.name, "Jane Doe");
+  });
+
+  test("users whose passwords break the current rules can log in", async () => {
+    const olderPasswords = {
+      "long@example.com": "x".repeat(100),
+      "spaces@example.com": " ".repeat(8),
+    };
+    for (const [email, password] of Object.entries(olderPasswords)) {
+      // Created directly because registration no longer accepts them
+      await User.create({ ...jane, email, password });
+      assert.equal((await login({ email, password })).status, 200);
+    }
   });
 
   test("a wrong password and an unknown email get the same answer", async () => {
@@ -195,6 +242,15 @@ describe("login", () => {
       assert.equal(status, 400);
       assert.equal(body.message, "Invalid email or password");
     }
+  });
+
+  test("spaces inside a password are part of it", async () => {
+    await register({ ...jane, password: "pass word 123" });
+
+    const exact = await login({ ...jane, password: "pass word 123" });
+    assert.equal(exact.status, 200);
+    const without = await login({ ...jane, password: "password123" });
+    assert.equal(without.status, 400);
   });
 
   test("spaces cannot be added to a password that has none", async () => {

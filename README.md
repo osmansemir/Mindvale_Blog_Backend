@@ -139,6 +139,11 @@ POST /api/auth/register
 }
 ```
 
+**Password Rules:**
+- At least 8 characters
+- At most 72 bytes. Most characters are 1 byte, but accented letters are usually 2 and emoji 4 or more
+- Not made only of spaces. Spaces around or inside a password are part of it
+
 **Response (201):**
 ```json
 {

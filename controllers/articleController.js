@@ -4,6 +4,12 @@ import {
   getPaginationParams,
   createPaginationResponse,
 } from "../utils/pagination.js";
+import { createSearchFilter, parseList } from "../utils/queryFilters.js";
+
+// Unapproved articles are only visible to their author and admins
+const canViewUnapproved = (user, authorId) =>
+  Boolean(user) &&
+  (user.role === "admin" || user._id.toString() === authorId?.toString());
 
 // Get all articles with pagination
 export const getArticles = async (req, res, next) => {
@@ -17,14 +23,12 @@ export const getArticles = async (req, res, next) => {
     if (req.query.featured === "true") query.featured = true;
 
     // Tags filter
-    if (req.query.tags) query.tags = { $in: req.query.tags.split(",") };
+    if (req.query.tags) query.tags = { $in: parseList(req.query.tags) };
 
     // Search filter (title or description)
     if (req.query.search) {
-      query.$or = [
-        { title: { $regex: req.query.search, $options: "i" } },
-        { description: { $regex: req.query.search, $options: "i" } },
-      ];
+      const searchFilter = createSearchFilter(req.query.search);
+      query.$or = [{ title: searchFilter }, { description: searchFilter }];
     }
 
     // Date range filter
@@ -76,7 +80,7 @@ export const getArticles = async (req, res, next) => {
 // Get all slugs
 export const getSlugs = async (req, res, next) => {
   try {
-    const articles = await Article.find().select("slug");
+    const articles = await Article.find({ status: "approved" }).select("slug");
     res.json(articles);
   } catch (err) {
     next(err);
@@ -86,7 +90,7 @@ export const getSlugs = async (req, res, next) => {
 // Get all tags
 export const getTags = async (req, res, next) => {
   try {
-    const articles = await Article.find().select("tags");
+    const articles = await Article.find({ status: "approved" }).select("tags");
     const tags = [...new Set(articles.flatMap((article) => article.tags))];
     res.json(tags);
   } catch (err) {
@@ -100,6 +104,7 @@ export const getUserArticles = async (req, res, next) => {
     const { page, limit, skip } = getPaginationParams(req.query);
 
     const query = { author: req.params.id };
+    if (!canViewUnapproved(req.user, req.params.id)) query.status = "approved";
 
     // Sort options (default: newest first)
     const sortBy = req.query.sortBy || "createdAt";
@@ -129,7 +134,13 @@ export const getArticle = async (req, res, next) => {
     const article = await Article.findOne({ slug: req.params.slug })
       .populate("author", "name email role") // Populate author details
       .select("-__v");
-    if (!article) throw createError(404, "Article not found");
+    if (
+      !article ||
+      (article.status !== "approved" &&
+        !canViewUnapproved(req.user, article.author?._id))
+    ) {
+      throw createError(404, "Article not found");
+    }
     res.json(article);
   } catch (err) {
     next(err);
@@ -142,7 +153,13 @@ export const getArticleById = async (req, res, next) => {
     const article = await Article.findOne({ _id: req.params.id })
       .populate("author", "name email role") // Populate author details
       .select("-__v");
-    if (!article) throw createError(404, "Article not found");
+    if (
+      !article ||
+      (article.status !== "approved" &&
+        !canViewUnapproved(req.user, article.author?._id))
+    ) {
+      throw createError(404, "Article not found");
+    }
     res.json(article);
   } catch (err) {
     next(err);

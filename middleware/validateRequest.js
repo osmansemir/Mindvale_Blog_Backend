@@ -8,13 +8,13 @@ import { ZodError } from "zod";
 export const validate = (schema) => {
   return (req, res, next) => {
     try {
-      // Validate request body against schema
-      schema.parse(req.body);
+      // Keep only validated fields so unknown keys (e.g. "$set") never reach controllers
+      req.body = schema.parse(req.body);
       next();
     } catch (error) {
       if (error instanceof ZodError) {
         // Format Zod errors for client-friendly response
-        const errors = error.errors.map((err) => ({
+        const errors = error.issues.map((err) => ({
           field: err.path.join("."),
           message: err.message,
         }));
@@ -45,7 +45,7 @@ export const validateParams = (schema) => {
       next();
     } catch (error) {
       if (error instanceof ZodError) {
-        const errors = error.errors.map((err) => ({
+        const errors = error.issues.map((err) => ({
           field: err.path.join("."),
           message: err.message,
         }));

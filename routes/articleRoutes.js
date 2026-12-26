@@ -37,9 +37,24 @@ const router = express.Router();
 router.get("/", optionalAuth, getArticles); // GET all approved (or filter by status if admin)
 router.get("/slugs", getSlugs); // GET all slugs
 router.get("/tags", getTags); // GET all tags
-router.get("/user/:id", validateParams(articleIdSchema), getUserArticles); // GET all articles of one user
-router.get("/:slug", validateParams(articleSlugSchema), getArticle); // GET one by slug
-router.get("/by-id/:id", validateParams(articleIdSchema), getArticleById); // GET one by Id
+router.get(
+  "/user/:id",
+  optionalAuth,
+  validateParams(articleIdSchema),
+  getUserArticles,
+); // GET all articles of one user
+router.get(
+  "/:slug",
+  optionalAuth,
+  validateParams(articleSlugSchema),
+  getArticle,
+); // GET one by slug
+router.get(
+  "/by-id/:id",
+  optionalAuth,
+  validateParams(articleIdSchema),
+  getArticleById,
+); // GET one by Id
 router.post(
   "/",
   protect,

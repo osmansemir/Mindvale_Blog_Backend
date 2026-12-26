@@ -20,6 +20,9 @@ export const protect = async (req, res, next) => {
       // 3️⃣ Attach the user to req (without password)
       req.user = await User.findById(decoded.id).select("-password");
 
+      // The account may have been deleted after the token was issued
+      if (!req.user) throw createError(401, "User no longer exists");
+
       // 4️⃣ Continue to the next middleware/route
       next();
     } else {

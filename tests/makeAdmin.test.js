@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { test } from "node:test";
 import mongoose from "mongoose";
 import {
@@ -9,25 +8,11 @@ import {
   signIn,
   useApi,
 } from "./helpers/api.js";
+import { runScript } from "./helpers/command.js";
 
 useApi();
 
-/** Run the package.json script the way an operator does */
-const makeAdmin = async (args, uri = getDatabaseUri()) => {
-  const child = spawn(
-    process.execPath,
-    ["--run", "make-admin", "--", ...args],
-    { env: { ...process.env, MONGO_URI: uri } },
-  );
-  let output = "";
-  child.stdout.on("data", (chunk) => (output += chunk));
-  child.stderr.on("data", (chunk) => (output += chunk));
-  const exitCode = await new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", resolve);
-  });
-  return { exitCode, output };
-};
+const makeAdmin = (args, uri) => runScript("make-admin", args, uri);
 
 const getAccount = async ({ token }) => {
   const { body } = await request("GET", "/auth/me", { token });

@@ -10,7 +10,8 @@
     "start": "node server.js",
     "make-admin": "node scripts/makeAdmin.js",
     "pretest": "node tests/helpers/downloadMongo.js",
-    "test": "node --test \"tests/**/*.test.js\""
+    "test": "node --test \"tests/**/*.test.js\"",
+    "test:curl": "bash tests/curl/run.sh"
   },
   "keywords": [],
   "author": "",

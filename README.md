@@ -91,6 +91,7 @@ pnpm dev
 pnpm dev                 # Start development server with nodemon
 pnpm start               # Start the server
 pnpm test                # Run the API tests
+pnpm test:curl           # Check every endpoint with curl
 pnpm make-admin <email>  # Make a registered user an admin
 ```
 
@@ -116,6 +117,8 @@ If no user has that email, nothing is changed and the command exits with an erro
 `pnpm test` runs the whole suite against the real API with a temporary MongoDB database. It needs no `.env` file, secrets or running database. The first run downloads a MongoDB binary (about 90 MB) and caches it.
 
 The same suite runs on GitHub for every pull request and every push to `main`.
+
+`pnpm test:curl` checks every endpoint from the outside with curl, also against a temporary database. See [the curl testing guide](tests/curl/README.md), which explains how to try requests by hand too.
 
 ## 🔐 Environment Variables
 

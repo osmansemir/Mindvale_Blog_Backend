@@ -61,7 +61,7 @@ A comprehensive RESTful API for a blog platform with authentication, role-based 
 ### Prerequisites
 
 - Node.js 24 (declared under `engines` in `package.json`)
-- MongoDB database (local or Atlas)
+- MongoDB 4.4 or newer (local or Atlas)
 - pnpm (recommended) or npm
 
 ### Installation

@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { requiredString } from "./requiredString.js";
 
@@ -16,8 +17,12 @@ export const registerSchema = z.object({
     .trim(),
 
   password: requiredString("Password is required", "Password must be a string")
-    .min(8, "Password must be at least 8 characters")
-    .max(100, "Password must not exceed 100 characters"),
+    .min(8, { error: "Password must be at least 8 characters", abort: true })
+    // bcrypt ignores anything past 72 bytes, so it would never be checked
+    .refine((password) => !bcrypt.truncates(password), {
+      error: "Password must not exceed 72 bytes",
+    })
+    .regex(/\S/, "Password must not be made only of spaces"),
 
   role: z
     .enum(["user", "author"], {

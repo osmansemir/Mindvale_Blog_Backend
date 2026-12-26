@@ -123,14 +123,13 @@ export const articleSlugSchema = z.object({
     ),
 });
 
+// Names the version that was reviewed, as given in the review queue
+const revision = z.string("Revision must be a string").optional();
+
 /**
  * Validation schema for approving an article. The body itself is optional.
  */
-export const approveArticleSchema = z
-  .object({
-    revision: z.string("Revision must be a string").optional(),
-  })
-  .default({});
+export const approveArticleSchema = z.object({ revision }).default({});
 
 /**
  * Validation schema for rejecting an article
@@ -143,4 +142,5 @@ export const rejectArticleSchema = z.object({
     .min(10, "Rejection reason must be at least 10 characters")
     .max(500, "Rejection reason must not exceed 500 characters")
     .trim(),
+  revision,
 });

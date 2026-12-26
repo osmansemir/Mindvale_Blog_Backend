@@ -381,6 +381,9 @@ export const submitForReview = async (req, res, next) => {
   }
 };
 
+// Every edit of a new article moves updatedAt, so it identifies the version
+const getArticleRevision = (article) => article.updatedAt.toISOString();
+
 // Get new articles and changes waiting for review (Admin only)
 export const getPendingArticles = async (req, res, next) => {
   try {
@@ -415,7 +418,7 @@ export const getPendingArticles = async (req, res, next) => {
     const queue = articles.map((article) => ({
       ...article.toJSON(),
       ...(article.status === "pending"
-        ? { reviewType: "new" }
+        ? { reviewType: "new", revision: getArticleRevision(article) }
         : {
             reviewType: "changes",
             revision: article.pendingChanges.revision,
@@ -440,6 +443,27 @@ const checkRevision = (pendingChanges, revision) => {
     throw createError(400, "The revision you reviewed is required");
   }
   if (revision !== pendingChanges.revision) throw createOutdatedReview();
+};
+
+/**
+ * Approve or reject a new article. The revision is optional, but only with it
+ * is the review refused when the author has edited since.
+ */
+const reviewNewArticle = async (article, revision, review) => {
+  if (revision && revision !== getArticleRevision(article)) {
+    throw createOutdatedReview();
+  }
+  const reviewedArticle = await Article.findOneAndUpdate(
+    {
+      _id: article._id,
+      status: "pending",
+      ...(revision && { updatedAt: article.updatedAt }),
+    },
+    review,
+    { returnDocument: "after", runValidators: true },
+  );
+  if (!reviewedArticle) throw createOutdatedReview();
+  return reviewedArticle;
 };
 
 // Apply waiting changes to the live article
@@ -495,18 +519,18 @@ export const approveArticle = async (req, res, next) => {
       throw createError(400, "Can only approve articles or changes that are waiting for review");
     }
 
-    article.status = "approved";
-    article.reviewedAt = new Date();
-    article.reviewedBy = req.user._id;
-    article.rejectionReason = null;
-    await article.save();
-
-    await article.populate("author", "name email role");
-    await article.populate("reviewedBy", "name email");
+    const reviewedArticle = await reviewNewArticle(article, revision, {
+      status: "approved",
+      reviewedAt: new Date(),
+      reviewedBy: req.user._id,
+      rejectionReason: null,
+    });
+    await reviewedArticle.populate("author", "name email role");
+    await reviewedArticle.populate("reviewedBy", "name email");
 
     res.json({
       message: "Article approved successfully",
-      article,
+      article: reviewedArticle,
     });
   } catch (err) {
     next(err);
@@ -516,7 +540,7 @@ export const approveArticle = async (req, res, next) => {
 // Reject article (Admin only)
 export const rejectArticle = async (req, res, next) => {
   try {
-    const { reason } = req.body;
+    const { reason, revision } = req.body;
 
     if (!reason || reason.trim().length === 0) {
       throw createError(400, "Rejection reason is required");
@@ -530,18 +554,18 @@ export const rejectArticle = async (req, res, next) => {
       throw createError(400, "Can only reject articles with pending status");
     }
 
-    article.status = "rejected";
-    article.reviewedAt = new Date();
-    article.reviewedBy = req.user._id;
-    article.rejectionReason = reason;
-    await article.save();
-
-    await article.populate("author", "name email role");
-    await article.populate("reviewedBy", "name email");
+    const reviewedArticle = await reviewNewArticle(article, revision, {
+      status: "rejected",
+      reviewedAt: new Date(),
+      reviewedBy: req.user._id,
+      rejectionReason: reason,
+    });
+    await reviewedArticle.populate("author", "name email role");
+    await reviewedArticle.populate("reviewedBy", "name email");
 
     res.json({
       message: "Article rejected",
-      article,
+      article: reviewedArticle,
     });
   } catch (err) {
     next(err);

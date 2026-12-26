@@ -49,11 +49,15 @@ test("admins see the reviewer's email on their own articles", async () => {
 });
 
 test("admins get the reviewer's email back when they review", async () => {
-  for (const review of [approve, reject]) {
+  const reviews = [
+    (draft) => approve(admin, draft),
+    (draft) => reject(admin, draft, "Needs more detail"),
+  ];
+  for (const review of reviews) {
     const draft = await createDraft(author);
     await submit(author, draft);
 
-    const { status, body } = await review(admin, draft, "Needs more detail");
+    const { status, body } = await review(draft);
     assert.equal(status, 200);
     assert.equal(body.article.reviewedBy.email, admin.email);
   }

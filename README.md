@@ -93,6 +93,8 @@ pnpm start               # Start the server
 pnpm test                # Run the API tests
 pnpm test:curl           # Check every endpoint with curl
 pnpm make-admin <email>  # Make a registered user an admin
+pnpm placeholders add    # Add example users and articles
+pnpm placeholders remove # Remove them again
 ```
 
 ### Creating the First Admin
@@ -111,6 +113,10 @@ pnpm make-admin jane@example.com
 It uses the same `MONGO_URI` as the app, from the environment or `.env`. Check the database it prints to be sure you changed the right one. The new role applies immediately, without logging in again.
 
 If no user has that email, nothing is changed and the command exits with an error. It never creates users or changes passwords.
+
+### Placeholder Content
+
+`pnpm placeholders add` fills the database of the app with example users and articles in every status, including waiting and rejected changes. The approved ones are public right away. It needs an admin, who is recorded as the reviewer, and prints the password of the example users. `pnpm placeholders remove` deletes those users and all their articles, and nothing else.
 
 ### Running the Tests
 

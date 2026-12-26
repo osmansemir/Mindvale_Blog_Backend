@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import bcrypt from "bcryptjs";
+import User from "../models/User.js";
 import { request, signIn, useApi } from "./helpers/api.js";
 
 useApi();
@@ -45,6 +47,15 @@ describe("registration", () => {
     assert.equal(me.status, 200);
     assert.equal(me.body.user.email, "jane@example.com");
     assert.equal("password" in me.body.user, false);
+  });
+
+  test("the password is stored hashed", async () => {
+    await register(jane);
+
+    // Read from the database because the API never returns passwords
+    const stored = await User.collection.findOne({ email: jane.email });
+    assert.notEqual(stored.password, jane.password);
+    assert.equal(await bcrypt.compare(jane.password, stored.password), true);
   });
 
   test("a visitor can register as an author", async () => {
@@ -103,6 +114,26 @@ describe("registration", () => {
 });
 
 describe("login", () => {
+  test("a user registered before the Mongoose 9 upgrade can log in", async () => {
+    // Exactly as Mongoose 8.24.15 stored it, inserted without running any hooks
+    await User.collection.insertOne({
+      name: "Jane Doe",
+      email: "jane@example.com",
+      password: "$2b$10$ecU/4ZIWK6gFUXFoD.plYe7I8PwiXfKT9aSCBhgoORhxElA7v720e",
+      role: "user",
+      createdAt: new Date("2026-12-26T13:44:16.671Z"),
+      updatedAt: new Date("2026-12-26T13:44:16.671Z"),
+      __v: 0,
+    });
+
+    const { status, body } = await login({
+      email: "jane@example.com",
+      password: "password123",
+    });
+    assert.equal(status, 200);
+    assert.equal(body.user.name, "Jane Doe");
+  });
+
   test("a wrong password and an unknown email get the same answer", async () => {
     await register(jane);
 

@@ -13,6 +13,7 @@ A comprehensive RESTful API for a blog platform with authentication, role-based 
 - **Article Management**
   - CRUD operations for articles
   - Draft and approval workflow
+  - Edits to approved articles wait for review while the original stays online
   - Full-text search
   - Advanced filtering and sorting
   - Pagination support
@@ -222,7 +223,7 @@ GET /api/articles
 - `author` - Filter by author ID
 - `startDate` - Filter by creation date (YYYY-MM-DD)
 - `endDate` - Filter by creation date (YYYY-MM-DD)
-- `sortBy` - Sort field (default: createdAt)
+- `sortBy` - Sort field (default: createdAt): title, slug, description, featured, status, author, createdAt, updatedAt, submittedAt or reviewedAt. Any other value uses the default
 - `order` - Sort order: asc/desc (default: desc)
 - `status` - Filter by status (admin only)
 
@@ -381,7 +382,7 @@ Authorization: Bearer <token>
 #### Update Article (Author/Admin)
 
 ```http
-PUT /api/articles/:id
+PUT /api/articles/edit/:id
 Authorization: Bearer <token>
 ```
 
@@ -396,16 +397,34 @@ Authorization: Bearer <token>
 
 **Response (200):** Updated article object
 
-**Note:** Authors can only update their own articles. Admins can update any article.
+**Response (202):** The author edited an approved article, so the changes wait for an admin. The live article is returned unchanged, with the waiting changes next to it:
+```json
+{
+  "_id": "507f1f77bcf86cd799439011",
+  "title": "Original Title",
+  "status": "approved",
+  "pendingChanges": {
+    "changes": { "title": "Updated Title" },
+    "revision": "0b8f0c52-3f0e-4a53-9d0c-0c4d4b1f7a11",
+    "status": "pending",
+    "submittedAt": "2025-10-18T12:00:00.000Z"
+  }
+}
+```
 
-**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`
+**Notes:**
+- Authors can only update their own articles. Admins can update any article, and their edits go live immediately.
+- Editing again updates the same waiting changes. Only fields that differ from the live article are kept, so sending a field's live value takes it out. An edit form should therefore start from the waiting values.
+- `409` means the article changed during the edit. Nothing was saved, so load it again and retry.
+
+**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`
 
 ---
 
 #### Delete Article (Author/Admin)
 
 ```http
-DELETE /api/articles/:id
+DELETE /api/articles/delete/:id
 Authorization: Bearer <token>
 ```
 
@@ -466,6 +485,8 @@ GET /api/articles/my/articles?status=rejected
 
 **Note:** `reviewedBy` includes the reviewer's `email` only for admins.
 
+Approved articles include `pendingChanges` while changes are waiting or after they were rejected. Rejected changes have `status: "rejected"` with a `rejectionReason`, `reviewedAt` and `reviewedBy`. The author and admins also get `pendingChanges` when reading the article by slug or ID, and in the author's article list. Nobody else does.
+
 ---
 
 #### Submit Article for Review (Author)
@@ -494,6 +515,29 @@ Authorization: Bearer <token>
 
 ---
 
+#### Withdraw Waiting Changes (Author)
+
+```http
+DELETE /api/articles/:id/pending-changes
+Authorization: Bearer <token>
+```
+
+Discards the author's changes to an approved article while they wait for review. The live article is not affected.
+
+**Response (200):**
+```json
+{
+  "message": "Changes withdrawn",
+  "article": { ... }
+}
+```
+
+**Requirements:**
+- Changes must be waiting for review, otherwise the response is `400`
+- Must be the article owner
+
+---
+
 #### Get Pending Articles (Admin)
 
 ```http
@@ -511,6 +555,8 @@ Authorization: Bearer <token>
       "_id": "507f1f77bcf86cd799439011",
       "title": "Article Title",
       "status": "pending",
+      "reviewType": "new",
+      "revision": "2025-10-18T10:00:00.000Z",
       "submittedAt": "2025-10-18T10:00:00.000Z",
       "author": {
         "_id": "507f1f77bcf86cd799439012",
@@ -518,13 +564,29 @@ Authorization: Bearer <token>
         "email": "john@example.com",
         "role": "author"
       }
+    },
+    {
+      "_id": "507f1f77bcf86cd799439014",
+      "title": "Current Title",
+      "status": "approved",
+      "reviewType": "changes",
+      "revision": "0b8f0c52-3f0e-4a53-9d0c-0c4d4b1f7a11",
+      "pendingChanges": {
+        "changes": { "title": "Proposed Title" },
+        "submittedAt": "2025-10-18T12:00:00.000Z",
+        ...
+      },
+      ...
     }
   ],
   "pagination": { ... }
 }
 ```
 
-**Note:** Sorted by `submittedAt` (oldest first) by default for review queue.
+**Notes:**
+- `reviewType` is `new` for a new article and `changes` for changes to an approved one. For changes, the article's own fields are the current values and `pendingChanges.changes` has the proposed ones.
+- Send `revision` back when approving or rejecting, so the review only applies to the version you saw.
+- Sorted by submission date, newest first. Use `order=asc` for oldest first.
 
 ---
 
@@ -533,6 +595,15 @@ Authorization: Bearer <token>
 ```http
 POST /api/articles/:id/approve
 Authorization: Bearer <token>
+```
+
+Approves a new article, or applies the changes waiting for an approved one.
+
+**Body:**
+```json
+{
+  "revision": "0b8f0c52-3f0e-4a53-9d0c-0c4d4b1f7a11"
+}
 ```
 
 **Response (200):**
@@ -554,8 +625,11 @@ Authorization: Bearer <token>
 ```
 
 **Requirements:**
-- Article must have status `pending`
+- Article must have status `pending`, or have changes waiting for review
+- `revision` comes from the review queue. It is required for changes and optional for new articles. Without it, a new article is approved as it is now, even if the author edited it after you looked
 - Admin role required
+
+**Errors:** `409` if the author has edited since that `revision`, or if another article has taken the new slug. Nothing is changed in either case.
 
 ---
 
@@ -569,7 +643,8 @@ Authorization: Bearer <token>
 **Body:**
 ```json
 {
-  "reason": "Please fix the following issues: 1) Grammar errors in intro, 2) Need more references, 3) Add code examples"
+  "reason": "Please fix the following issues: 1) Grammar errors in intro, 2) Need more references, 3) Add code examples",
+  "revision": "0b8f0c52-3f0e-4a53-9d0c-0c4d4b1f7a11"
 }
 ```
 
@@ -593,8 +668,9 @@ Authorization: Bearer <token>
 ```
 
 **Requirements:**
-- Article must have status `pending`
+- Article must have status `pending`, or have changes waiting for review
 - Rejection reason required (10-500 characters)
+- `revision` works as it does for approving, including the `409`
 - Admin role required
 
 ---
@@ -727,6 +803,23 @@ Authorization: Bearer <token>
                             └──────────┘
 ```
 
+### Edits to Approved Articles
+
+```
+Author edits an approved article
+     │
+     ↓
+┌─────────────────┐
+│ changes waiting │ ← The original stays public
+└────┬────────────┘
+     │
+     ├──→ Admin approves ───→ Changes go live
+     ├──→ Admin rejects ────→ Author sees the reason and can edit again
+     └──→ Author withdraws ─→ Changes are discarded
+```
+
+The article keeps the status `approved` and its current slug throughout. Edits by admins go live immediately.
+
 ### Status Descriptions
 
 | Status | Visible To | Actions Available |
@@ -776,6 +869,7 @@ All errors follow this format:
 - `401` - Unauthorized (no token or invalid token)
 - `403` - Forbidden (insufficient permissions)
 - `404` - Not Found
+- `409` - Conflict (the article changed since you loaded it, or its new slug is taken)
 - `429` - Too Many Requests (rate limit exceeded)
 - `500` - Internal Server Error
 
@@ -832,7 +926,7 @@ Authorization: Bearer <token>
 # See rejectionReason
 
 # 8. Revise and resubmit
-PUT /api/articles/:id
+PUT /api/articles/edit/:id
 Authorization: Bearer <token>
 { "markdown": "Updated content..." }
 
@@ -851,14 +945,15 @@ POST /api/auth/login
 GET /api/articles/admin/pending
 Authorization: Bearer <token>
 
-# 3. Approve article
+# 3. Approve article, with the revision from the list
 POST /api/articles/:id/approve
 Authorization: Bearer <token>
+{ "revision": "..." }
 
 # OR reject with feedback
 POST /api/articles/:id/reject
 Authorization: Bearer <token>
-{ "reason": "Please add more details in section 2" }
+{ "reason": "Please add more details in section 2", "revision": "..." }
 ```
 
 ---

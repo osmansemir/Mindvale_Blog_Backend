@@ -87,10 +87,28 @@ pnpm dev
 ### Available Scripts
 
 ```bash
-pnpm dev      # Start development server with nodemon
-pnpm start    # Start the server
-pnpm test     # Run the API tests
+pnpm dev                 # Start development server with nodemon
+pnpm start               # Start the server
+pnpm test                # Run the API tests
+pnpm make-admin <email>  # Make a registered user an admin
 ```
+
+### Creating the First Admin
+
+Only an admin can promote users through the API, so a new database needs its first admin set up from the command line:
+
+1. Register the account through [the API](#register-user).
+2. Run the command with that account's email:
+
+```bash
+pnpm make-admin jane@example.com
+# Database: blog on localhost:27017
+# jane@example.com is now an admin.
+```
+
+It uses the same `MONGO_URI` as the app, from the environment or `.env`. Check the database it prints to be sure you changed the right one. The new role applies immediately, without logging in again.
+
+If no user has that email, nothing is changed and the command exits with an error. It never creates users or changes passwords.
 
 ### Running the Tests
 

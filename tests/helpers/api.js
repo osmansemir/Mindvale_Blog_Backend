@@ -11,9 +11,10 @@ delete process.env.RENDER;
 process.env.NODE_ENV = "test"; // Turns rate limits off
 process.env.JWT_SECRET = "test-only-secret";
 
-const PASSWORD = "password123";
+export const PASSWORD = "password123";
 
 let baseUrl;
+let databaseUri;
 let userCount = 0;
 
 /**
@@ -26,7 +27,8 @@ export const useApi = () => {
 
   before(async () => {
     database = await MongoMemoryServer.create();
-    await mongoose.connect(database.getUri());
+    databaseUri = database.getUri("test");
+    await mongoose.connect(databaseUri);
     // Unique indexes must exist before tests rely on them
     await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
 
@@ -50,6 +52,9 @@ export const useApi = () => {
     await database?.stop();
   });
 };
+
+/** Connection string of the temporary database, for commands run as a process */
+export const getDatabaseUri = () => databaseUri;
 
 /**
  * Send a request to the API

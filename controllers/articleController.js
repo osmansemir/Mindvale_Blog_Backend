@@ -4,6 +4,7 @@ import {
   getPaginationParams,
   createPaginationResponse,
 } from "../utils/pagination.js";
+import { createSearchFilter, parseList } from "../utils/queryFilters.js";
 
 // Unapproved articles are only visible to their author and admins
 const canViewUnapproved = (user, authorId) =>
@@ -22,14 +23,12 @@ export const getArticles = async (req, res, next) => {
     if (req.query.featured === "true") query.featured = true;
 
     // Tags filter
-    if (req.query.tags) query.tags = { $in: req.query.tags.split(",") };
+    if (req.query.tags) query.tags = { $in: parseList(req.query.tags) };
 
     // Search filter (title or description)
     if (req.query.search) {
-      query.$or = [
-        { title: { $regex: req.query.search, $options: "i" } },
-        { description: { $regex: req.query.search, $options: "i" } },
-      ];
+      const searchFilter = createSearchFilter(req.query.search);
+      query.$or = [{ title: searchFilter }, { description: searchFilter }];
     }
 
     // Date range filter

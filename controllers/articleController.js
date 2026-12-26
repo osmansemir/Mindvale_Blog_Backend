@@ -15,6 +15,10 @@ const canViewUnapproved = (user, authorId) =>
 const authorFieldsFor = (user) =>
   user?.role === "admin" ? "name email role" : "name role";
 
+// Reviewer emails are visible to admins only
+const reviewerFieldsFor = (user) =>
+  user?.role === "admin" ? "name email" : "name";
+
 // Get all articles with pagination
 export const getArticles = async (req, res, next) => {
   try {
@@ -272,7 +276,7 @@ export const getMyArticles = async (req, res, next) => {
         .skip(skip)
         .limit(limit)
         .populate("author", "name email role")
-        .populate("reviewedBy", "name email")
+        .populate("reviewedBy", reviewerFieldsFor(req.user))
         .select("-__v"),
       Article.countDocuments(query),
     ]);

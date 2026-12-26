@@ -49,13 +49,13 @@ A comprehensive RESTful API for a blog platform with authentication, role-based 
 ## 🛠️ Tech Stack
 
 - **Runtime:** Node.js 24
-- **Framework:** Express.js 5.1.0
+- **Framework:** Express.js 5.3.0
 - **Database:** MongoDB (Mongoose 9.13.6)
-- **Authentication:** JWT (jsonwebtoken 9.0.2)
-- **Validation:** Zod 4.1.12
-- **Security:** Helmet 8.1.0, express-rate-limit 8.1.0
-- **Logging:** Winston 3.18.3, Morgan 1.10.1
-- **Password Hashing:** bcryptjs 3.0.2
+- **Authentication:** JWT (jsonwebtoken 9.0.3)
+- **Validation:** Zod 4.6.7
+- **Security:** Helmet 8.1.0, express-rate-limit 8.7.6
+- **Logging:** Winston 3.19.0, Morgan 1.12.1
+- **Password Hashing:** bcryptjs 3.0.3
 
 ## 🏁 Getting Started
 
@@ -147,6 +147,8 @@ ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
 
 ## 📚 API Endpoints
 
+Building a client? Start with the [frontend guide](docs/frontend-guide.md).
+
 Base URL: `http://localhost:5000/api`
 
 ### Authentication
@@ -212,6 +214,31 @@ POST /api/auth/login
 ```
 
 **Rate Limit:** 5 requests per 15 minutes
+
+---
+
+#### Get My Account
+
+```http
+GET /api/auth/me
+Authorization: Bearer <token>
+```
+
+**Response (200):**
+```json
+{
+  "user": {
+    "_id": "507f1f77bcf86cd799439011",
+    "name": "John Doe",
+    "email": "john@example.com",
+    "role": "author",
+    "createdAt": "2025-10-18T10:00:00.000Z",
+    "updatedAt": "2025-10-18T10:00:00.000Z"
+  }
+}
+```
+
+**Note:** The ID is `_id` here but `id` in the login response.
 
 ---
 
@@ -330,13 +357,51 @@ GET /api/articles/getting-started-with-nodejs
 
 ---
 
+#### Get Article by ID
+
+```http
+GET /api/articles/by-id/:id
+```
+
+Returns the same as Get Article by Slug. Send a token to read your own unapproved articles. Without access, both return `404`.
+
+---
+
+#### Get All Slugs
+
+```http
+GET /api/articles/slugs
+```
+
+**Response (200):** Approved articles only, not paginated
+```json
+[{ "_id": "507f1f77bcf86cd799439011", "slug": "getting-started-with-nodejs" }]
+```
+
+---
+
+#### Get All Tags
+
+```http
+GET /api/articles/tags
+```
+
+**Response (200):** Each tag of the approved articles once
+```json
+["nodejs", "javascript"]
+```
+
+---
+
 #### Get User's Articles
 
 ```http
 GET /api/articles/user/:userId
 ```
 
-**Query Parameters:** Same as Get All Articles
+**Query Parameters:** `page`, `limit`, `sortBy`, `order`
+
+**Note:** Includes unapproved articles only for that author and admins.
 
 **Example:**
 ```bash
@@ -359,8 +424,7 @@ Authorization: Bearer <token>
   "slug": "my-new-article",
   "description": "Article description here",
   "markdown": "# Article Content\n\nYour markdown content...",
-  "tags": ["nodejs", "javascript"],
-  "featured": false
+  "tags": ["nodejs", "javascript"]
 }
 ```
 
@@ -384,7 +448,9 @@ Authorization: Bearer <token>
 
 **Rate Limit:** 10 articles per hour
 
-**Note:** New articles are created with `status: "draft"` by default.
+**Notes:**
+- New articles always start with `status: "draft"`.
+- `featured` is ignored here. Set it by updating the article.
 
 ---
 
@@ -833,10 +899,12 @@ The article keeps the status `approved` throughout, and its current slug until a
 
 | Status | Visible To | Actions Available |
 |--------|-----------|-------------------|
-| **draft** | Author only | Edit, Submit, Delete |
-| **pending** | Author + Admin | Admin: Approve/Reject |
-| **approved** | Everyone | Edit (author/admin), Delete |
-| **rejected** | Author only | View feedback, Edit, Resubmit |
+| **draft** | Author + Admin | Edit, Delete, Author: Submit |
+| **pending** | Author + Admin | Edit, Delete, Admin: Approve/Reject |
+| **approved** | Everyone | Edit (an author's edit waits for review), Delete |
+| **rejected** | Author + Admin | View feedback, Edit, Delete, Author: Resubmit |
+
+The author and admins can edit and delete in every status.
 
 ---
 
@@ -844,11 +912,12 @@ The article keeps the status `approved` throughout, and its current slug until a
 
 | Endpoint | Limit | Window |
 |----------|-------|--------|
-| Authentication (`/auth/*`) | 5 requests | 15 minutes |
-| Article Creation | 10 articles | 1 hour |
-| Role Changes | 3 requests | 1 hour |
-| User Deletion | 3 requests | 1 hour |
-| General API | 100 requests | 15 minutes |
+| Register and login, together | 5 requests | 15 minutes |
+| Article Creation | 10 requests | 1 hour |
+| Role changes and user deletion, together | 3 requests | 1 hour |
+| All requests | 100 requests | 15 minutes |
+
+Limits are per IP address. Failed requests count too, including an article that does not pass validation.
 
 ---
 
@@ -870,12 +939,14 @@ All errors follow this format:
 }
 ```
 
+`errors` is only there when the request body or an ID or slug in the path is invalid.
+
 ### Common Status Codes
 
 - `200` - Success
 - `201` - Created
 - `202` - Accepted (the changes are waiting for review)
-- `400` - Bad Request (validation error)
+- `400` - Bad Request (validation error, wrong email or password, email or slug already used, or an action the article's status does not allow)
 - `401` - Unauthorized (no token or invalid token)
 - `403` - Forbidden (insufficient permissions)
 - `404` - Not Found

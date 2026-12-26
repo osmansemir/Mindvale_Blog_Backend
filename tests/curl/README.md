@@ -36,13 +36,13 @@ This runs the same scenarios on the `MONGO_URI` of the app, from the environment
 
 ## Try it by hand
 
-Start a temporary API with ready-made accounts and leave it running:
+Start a temporary API with ready-made accounts and placeholder articles, and leave it running:
 
 ```sh
 pnpm test:curl --serve
 ```
 
-It prints `export` lines with the address, the password and a token for each account. Paste them into a second terminal, then run the commands below there. Rate limits are off on this server.
+It prints `export` lines with the address, the password and a token for each account. Paste them into a second terminal, then run the commands below there. Rate limits are off on this server. Its port changes each time unless you set one, as in `PORT=5000 pnpm test:curl --serve`.
 
 ### Log in and use the token
 

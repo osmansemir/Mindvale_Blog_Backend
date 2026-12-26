@@ -3,7 +3,8 @@
 #
 #   pnpm test:curl            Run all scenarios
 #   SHOW=1 pnpm test:curl     Also print every curl command and its response
-#   pnpm test:curl --serve    Only start the temporary API, to try curl by hand
+#   pnpm test:curl --serve    Only start the temporary API, to try curl by hand or
+#                             to build a frontend. PORT=5000 sets its port.
 #   pnpm test:curl --database Use the MONGO_URI of the app instead. The database may
 #                             have users but no articles. Test data is deleted.
 set -uo pipefail
@@ -36,7 +37,7 @@ trap 'exit 130' INT TERM
 random() { node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))'; }
 JWT_SECRET=$(random)
 export JWT_SECRET
-export ALLOWED_ORIGINS="http://allowed.example"
+export ALLOWED_ORIGINS="http://allowed.example,http://localhost:3000,http://localhost:5173"
 PASSWORD=$(random)
 
 # --- Starting the API --------------------------------------------------------
@@ -67,7 +68,8 @@ fi
 # Rate limits are off when NODE_ENV is "test".
 start_api() {
   local port
-  port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+  port=${FIXED_PORT:-}
+  [ -n "$port" ] || port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
   NODE_ENV=$1 RENDER=${2:-} PORT=$port node server.js >"$WORK/api-$port.log" 2>&1 &
   PIDS+=($!)
   API="http://127.0.0.1:$port/api"
@@ -184,10 +186,14 @@ create_accounts() {
 
 # --- Run ---------------------------------------------------------------------
 
+FIXED_PORT=""
+[ "${1:-}" = "--serve" ] && FIXED_PORT=${PORT:-}
 start_api test
 create_accounts
 
 if [ "${1:-}" = "--serve" ]; then
+  node scripts/placeholders.js add >"$WORK/placeholders.log" 2>&1 ||
+    { cat "$WORK/placeholders.log"; exit 1; }
   cat <<TEXT
 The temporary API is running. Paste this into another terminal:
 
@@ -199,6 +205,7 @@ export USER_TOKEN=$USER_TOKEN
 export PASSWORD=$PASSWORD
 
 Accounts: admin@, author@, other@ and user@example.com
+It has placeholder articles in every status, and allows http://localhost:3000 and :5173.
 Press Ctrl+C to stop it and delete its data.
 TEXT
   wait "${PIDS[1]}"

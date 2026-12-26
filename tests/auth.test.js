@@ -99,10 +99,14 @@ describe("registration", () => {
   });
 
   test("a password has at least 8 characters, spaces included", async () => {
-    const seven = await register({ ...jane, password: " passw " });
-    assertInvalid(seven, [
-      { field: "password", message: "Password must be at least 8 characters" },
-    ]);
+    for (const password of [" passw ", " ".repeat(7), ""]) {
+      assertInvalid(await register({ ...jane, password }), [
+        {
+          field: "password",
+          message: "Password must be at least 8 characters",
+        },
+      ]);
+    }
 
     const eight = await register({ ...jane, password: " passwo " });
     assert.equal(eight.status, 201);

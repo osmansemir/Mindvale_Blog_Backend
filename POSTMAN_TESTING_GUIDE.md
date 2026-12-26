@@ -204,7 +204,7 @@ Click **Send**. Article status changes from "draft" → "pending".
 #### 7. Login as Admin
 **Folder:** 1. Authentication → Login Admin
 
-**IMPORTANT:** First, you need to have an admin user in your database. If you don't have one, you need to create it directly in MongoDB.
+**IMPORTANT:** First, you need to have an admin user in your database. If you don't have one, register the account and run `pnpm make-admin <email>`.
 
 Update the body:
 ```json

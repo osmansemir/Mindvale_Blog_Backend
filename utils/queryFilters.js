@@ -20,3 +20,28 @@ export const createSearchFilter = (value) => ({
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
   $options: "i",
 });
+
+// Sorting by any other field could hint at values the caller cannot see
+const SORTABLE_FIELDS = [
+  "title",
+  "slug",
+  "description",
+  "featured",
+  "status",
+  "author",
+  "createdAt",
+  "updatedAt",
+  "submittedAt",
+  "reviewedAt",
+];
+
+/**
+ * Read the sort options of an article list, newest first by default
+ * @param {Object} query - Request query object
+ * @param {string} defaultField - Used when sortBy is missing or not allowed
+ * @returns {{field: string, order: 1|-1}} Field and direction to sort by
+ */
+export const getSortParams = (query, defaultField = "createdAt") => ({
+  field: SORTABLE_FIELDS.includes(query.sortBy) ? query.sortBy : defaultField,
+  order: query.order === "asc" ? 1 : -1,
+});

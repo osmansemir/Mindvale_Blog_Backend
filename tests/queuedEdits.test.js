@@ -1,0 +1,272 @@
+import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
+import { request, signIn, useApi } from "./helpers/api.js";
+import {
+  approve,
+  createDraft,
+  edit,
+  publish,
+  reviewQueue,
+  submit,
+} from "./helpers/articles.js";
+
+useApi();
+
+const SECRET = "Unreviewed secret title";
+
+let author;
+let otherAuthor;
+let admin;
+let article;
+
+beforeEach(async () => {
+  author = await signIn("author");
+  otherAuthor = await signIn("author");
+  admin = await signIn("admin");
+  article = await publish(author, admin, {
+    title: "Original title",
+    slug: "original-slug",
+    tags: ["original"],
+  });
+});
+
+const get = async (path, user) => {
+  const { status, body } = await request("GET", path, { token: user?.token });
+  assert.equal(status, 200, JSON.stringify(body));
+  return body;
+};
+
+const read = (user) => get(`/articles/by-id/${article._id}`, user);
+
+const approveLatest = async () => {
+  const [item] = await reviewQueue(admin);
+  return approve(admin, article, item.revision);
+};
+
+describe("editing an approved article", () => {
+  test("the author is told the changes are waiting, next to the live version", async () => {
+    const { status, body } = await edit(author, article, { title: SECRET });
+
+    assert.equal(status, 202);
+    assert.equal(body.title, "Original title");
+    assert.equal(body.status, "approved");
+    assert.equal(body.pendingChanges.status, "pending");
+    assert.deepEqual(body.pendingChanges.changes, { title: SECRET });
+  });
+
+  test("the public keeps seeing the original everywhere", async () => {
+    const paths = [
+      "/articles",
+      "/articles/slugs",
+      "/articles/tags",
+      `/articles/user/${author.id}`,
+      "/articles/original-slug",
+      `/articles/by-id/${article._id}`,
+    ];
+    const readAll = (user) => Promise.all(paths.map((path) => get(path, user)));
+    const before = await readAll();
+
+    await edit(author, article, {
+      title: SECRET,
+      slug: "secret-slug",
+      tags: ["secret"],
+    });
+
+    assert.deepEqual(await readAll(), before);
+    assert.deepEqual(await readAll(otherAuthor), before);
+    const { status } = await request("GET", "/articles/secret-slug");
+    assert.equal(status, 404);
+  });
+
+  test("list order does not hint at waiting changes", async () => {
+    const second = await publish(author, admin);
+    await edit(author, article, { title: "Zebra" });
+    await edit(author, second, { title: "Aardvark" });
+
+    const ids = async (order) => {
+      const query = `sortBy=pendingChanges.changes.title&order=${order}`;
+      const { data } = await get(`/articles?${query}`);
+      return data.map(({ _id }) => _id);
+    };
+    // Sorted by creation date, as if sortBy had not been sent
+    assert.deepEqual(await ids("asc"), [article._id, second._id]);
+    assert.deepEqual(await ids("desc"), [second._id, article._id]);
+  });
+
+  test("the author and admins can read the waiting changes", async () => {
+    await edit(author, article, { title: SECRET });
+
+    const list = `/articles/user/${author.id}`;
+    for (const seen of [
+      await read(author),
+      await read(admin),
+      await get("/articles/original-slug", author),
+      (await get("/articles/my/articles", author)).data[0],
+      (await get(list, author)).data[0],
+      (await get(list, admin)).data[0],
+    ]) {
+      assert.equal(seen.title, "Original title");
+      assert.deepEqual(seen.pendingChanges.changes, { title: SECRET });
+    }
+  });
+
+  test("editing again updates the same set of changes", async () => {
+    await edit(author, article, { title: "First try", tags: ["new"] });
+    await edit(author, article, { title: "Second try" });
+
+    assert.equal((await reviewQueue(admin)).length, 1);
+    assert.deepEqual((await read(author)).pendingChanges.changes, {
+      title: "Second try",
+      tags: ["new"],
+    });
+  });
+
+  test("only fields that differ from the live version wait", async () => {
+    const { title, slug, description, markdown, tags, featured } = article;
+    const form = { title, slug, description, markdown, tags, featured };
+
+    await edit(author, article, { ...form, title: SECRET });
+    assert.deepEqual((await read(author)).pendingChanges.changes, {
+      title: SECRET,
+    });
+
+    const undone = await edit(author, article, form);
+    assert.equal(undone.status, 200);
+    assert.equal("pendingChanges" in undone.body, false);
+    assert.deepEqual(await reviewQueue(admin), []);
+  });
+
+  test("protected fields never wait", async () => {
+    await edit(author, article, {
+      title: SECRET,
+      author: otherAuthor.id,
+      status: "draft",
+      reviewedBy: otherAuthor.id,
+      pendingChanges: { changes: { status: "draft" } },
+      $set: { status: "draft" },
+    });
+    assert.deepEqual((await read(author)).pendingChanges.changes, {
+      title: SECRET,
+    });
+
+    const { body } = await approveLatest();
+    assert.equal(body.article.status, "approved");
+    assert.equal(body.article.author._id, author.id);
+  });
+
+  test("an admin's edit goes live immediately", async () => {
+    const { status, body } = await edit(admin, article, { title: "By admin" });
+
+    assert.equal(status, 200);
+    assert.equal(body.title, "By admin");
+    assert.equal((await read()).title, "By admin");
+    assert.deepEqual(await reviewQueue(admin), []);
+  });
+});
+
+describe("the review queue", () => {
+  test("tells changes apart from new articles, with current and proposed values", async () => {
+    const draft = await createDraft(author);
+    await submit(author, draft);
+    await edit(author, article, { title: SECRET });
+
+    const queue = await reviewQueue(admin, "?order=asc");
+    assert.deepEqual(
+      queue.map(({ _id, reviewType }) => [_id, reviewType]),
+      [
+        [draft._id, "new"],
+        [article._id, "changes"],
+      ],
+    );
+    assert.equal(queue[1].title, "Original title");
+    assert.deepEqual(queue[1].pendingChanges.changes, { title: SECRET });
+    assert.equal(queue[1].author.email, author.email);
+  });
+
+  test("counts and pages through both kinds together", async () => {
+    await submit(author, await createDraft(author));
+    await edit(author, article, { title: SECRET });
+
+    const pages = [1, 2].map((page) =>
+      get(`/articles/admin/pending?limit=1&order=asc&page=${page}`, admin),
+    );
+    const [first, second] = await Promise.all(pages);
+    assert.equal(first.pagination.totalItems, 2);
+    assert.equal(first.data[0].reviewType, "new");
+    assert.equal(second.data[0].reviewType, "changes");
+  });
+});
+
+describe("approving waiting changes", () => {
+  test("applies them, empties the queue and records the review", async () => {
+    const reviewer = await signIn("admin");
+    await edit(author, article, { title: "New title", slug: "new-slug" });
+
+    const [{ revision }] = await reviewQueue(reviewer);
+    const { status, body } = await approve(reviewer, article, revision);
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.equal(body.article.reviewedBy._id, reviewer.id);
+    assert.ok(body.article.reviewedAt > article.reviewedAt);
+
+    const live = await get("/articles/new-slug");
+    assert.equal(live.title, "New title");
+    assert.deepEqual(live.tags, ["original"]);
+    assert.equal("pendingChanges" in (await read(author)), false);
+    assert.deepEqual(await reviewQueue(admin), []);
+  });
+
+  test("keeps other updates made in the meantime", async () => {
+    await edit(author, article, { title: "New title" });
+    await edit(admin, article, { tags: ["by-admin"] });
+
+    assert.equal((await approveLatest()).status, 200);
+    const live = await read();
+    assert.equal(live.title, "New title");
+    assert.deepEqual(live.tags, ["by-admin"]);
+  });
+
+  test("fails without changing anything when the new slug is taken", async () => {
+    await edit(author, article, { title: "New title", slug: "taken-slug" });
+    await createDraft(otherAuthor, { slug: "taken-slug" });
+    const before = await read(author);
+
+    const { status, body } = await approveLatest();
+    assert.equal(status, 409);
+    assert.match(body.message, /slug "taken-slug"/);
+    assert.deepEqual(await read(author), before);
+    assert.equal((await reviewQueue(admin)).length, 1);
+  });
+
+  test("is refused when the author has edited since the admin looked", async () => {
+    await edit(author, article, { title: "Reviewed title" });
+    const [{ revision }] = await reviewQueue(admin);
+    await edit(author, article, { title: SECRET });
+    const before = await read(author);
+
+    const { status, body } = await approve(admin, article, revision);
+    assert.equal(status, 409);
+    assert.match(body.message, /edited after you opened it/);
+    assert.deepEqual(await read(author), before);
+    assert.equal((await read()).title, "Original title");
+  });
+
+  test("needs the revision that was reviewed", async () => {
+    await edit(author, article, { title: SECRET });
+
+    assert.equal((await approve(admin, article)).status, 400);
+    assert.equal((await read()).title, "Original title");
+  });
+
+  test("is only for admins", async () => {
+    await edit(author, article, { title: SECRET });
+    const { revision } = (await read(author)).pendingChanges;
+
+    assert.equal((await approve(author, article, revision)).status, 403);
+    assert.equal((await approve(otherAuthor, article, revision)).status, 403);
+    assert.equal((await read()).title, "Original title");
+  });
+
+  test("is refused when nothing is waiting", async () => {
+    assert.equal((await approve(admin, article, "any")).status, 400);
+  });
+});

@@ -27,6 +27,7 @@ import {
   updateArticleSchema,
   articleIdSchema,
   articleSlugSchema,
+  approveArticleSchema,
   rejectArticleSchema,
 } from "../validators/articleValidators.js";
 import { createArticleLimiter } from "../middleware/rateLimiter.js";
@@ -103,8 +104,9 @@ router.post(
   protect,
   authorizeRoles("admin"),
   validateParams(articleIdSchema),
+  validate(approveArticleSchema),
   approveArticle,
-); // Approve article
+); // Approve article, or the changes waiting for it
 router.post(
   "/:id/reject",
   protect,

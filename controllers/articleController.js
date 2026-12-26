@@ -1,10 +1,16 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import Article from "../models/Article.js";
 import { createError } from "../utils/createError.js";
 import {
   getPaginationParams,
   createPaginationResponse,
 } from "../utils/pagination.js";
-import { createSearchFilter, parseList } from "../utils/queryFilters.js";
+import {
+  createSearchFilter,
+  getSortParams,
+  parseList,
+} from "../utils/queryFilters.js";
 
 // Unapproved articles are only visible to their author and admins
 const canViewUnapproved = (user, authorId) =>
@@ -64,13 +70,12 @@ export const getArticles = async (req, res, next) => {
     }
 
     // Sort options (default: newest first)
-    const sortBy = req.query.sortBy || "createdAt";
-    const order = req.query.order === "asc" ? 1 : -1;
+    const { field, order } = getSortParams(req.query);
 
     // Execute query with pagination
     const [articles, total] = await Promise.all([
       Article.find(query)
-        .sort({ [sortBy]: order })
+        .sort({ [field]: order })
         .skip(skip)
         .limit(limit)
         .populate("author", authorFieldsFor(req.user)) // Populate author details
@@ -112,20 +117,20 @@ export const getUserArticles = async (req, res, next) => {
     const { page, limit, skip } = getPaginationParams(req.query);
 
     const query = { author: req.params.id };
-    if (!canViewUnapproved(req.user, req.params.id)) query.status = "approved";
+    const canViewAll = canViewUnapproved(req.user, req.params.id);
+    if (!canViewAll) query.status = "approved";
 
     // Sort options (default: newest first)
-    const sortBy = req.query.sortBy || "createdAt";
-    const order = req.query.order === "asc" ? 1 : -1;
+    const { field, order } = getSortParams(req.query);
 
     // Execute query with pagination
     const [articles, total] = await Promise.all([
       Article.find(query)
-        .sort({ [sortBy]: order })
+        .sort({ [field]: order })
         .skip(skip)
         .limit(limit)
         .populate("author", authorFieldsFor(req.user)) // Populate author details
-        .select("-__v"),
+        .select(canViewAll ? "-__v +pendingChanges" : "-__v"),
       Article.countDocuments(query),
     ]);
 
@@ -136,20 +141,24 @@ export const getUserArticles = async (req, res, next) => {
   }
 };
 
+// Find the one article matching the filter, as far as the user may see it
+const findVisibleArticle = async (filter, user) => {
+  const article = await Article.findOne(filter)
+    .populate("author", authorFieldsFor(user)) // Populate author details
+    .select("-__v +pendingChanges");
+  const canViewAll = canViewUnapproved(user, article?.author?._id);
+  if (!article || (article.status !== "approved" && !canViewAll)) {
+    throw createError(404, "Article not found");
+  }
+
+  if (!canViewAll) article.pendingChanges = undefined;
+  return article;
+};
+
 // Get a single article by slug
 export const getArticle = async (req, res, next) => {
   try {
-    const article = await Article.findOne({ slug: req.params.slug })
-      .populate("author", authorFieldsFor(req.user)) // Populate author details
-      .select("-__v");
-    if (
-      !article ||
-      (article.status !== "approved" &&
-        !canViewUnapproved(req.user, article.author?._id))
-    ) {
-      throw createError(404, "Article not found");
-    }
-    res.json(article);
+    res.json(await findVisibleArticle({ slug: req.params.slug }, req.user));
   } catch (err) {
     next(err);
   }
@@ -158,17 +167,7 @@ export const getArticle = async (req, res, next) => {
 // Get a single article by Id
 export const getArticleById = async (req, res, next) => {
   try {
-    const article = await Article.findOne({ _id: req.params.id })
-      .populate("author", authorFieldsFor(req.user)) // Populate author details
-      .select("-__v");
-    if (
-      !article ||
-      (article.status !== "approved" &&
-        !canViewUnapproved(req.user, article.author?._id))
-    ) {
-      throw createError(404, "Article not found");
-    }
-    res.json(article);
+    res.json(await findVisibleArticle({ _id: req.params.id }, req.user));
   } catch (err) {
     next(err);
   }
@@ -197,6 +196,53 @@ export const createArticle = async (req, res, next) => {
   }
 };
 
+const createEditConflict = () =>
+  createError(
+    409,
+    "This article changed while you were editing it. Load it again and retry.",
+  );
+
+/**
+ * Keep an author's edit to an approved article waiting for review, together
+ * with any changes that already are
+ * @returns {Promise<Article>} The live article, with its waiting changes if any
+ */
+const queueChanges = async (article, edit) => {
+  const { pendingChanges, ...live } = article.toObject();
+  const changes = Object.fromEntries(
+    Object.entries({ ...pendingChanges?.changes, ...edit }).filter(
+      ([field, value]) => !isDeepStrictEqual(value, live[field]),
+    ),
+  );
+  const update =
+    Object.keys(changes).length > 0
+      ? {
+          $set: {
+            pendingChanges: {
+              changes,
+              revision: randomUUID(),
+              submittedAt: new Date(),
+            },
+          },
+        }
+      : { $unset: { pendingChanges: 1 } };
+
+  const updatedArticle = await Article.findOneAndUpdate(
+    {
+      _id: article._id,
+      // Matches only if nobody edited or reviewed the changes since they were read
+      "pendingChanges.revision": pendingChanges?.revision ?? null,
+    },
+    update,
+    // The live article is unchanged, so its updatedAt stays as it is
+    { returnDocument: "after", runValidators: true, timestamps: false },
+  )
+    .populate("author", "name email role")
+    .select("-__v +pendingChanges");
+  if (!updatedArticle) throw createEditConflict();
+  return updatedArticle;
+};
+
 // Update an article
 export const updateArticle = async (req, res, next) => {
   try {
@@ -212,6 +258,7 @@ export const updateArticle = async (req, res, next) => {
       "reviewedAt",
       "reviewedBy",
       "rejectionReason",
+      "pendingChanges",
     ];
 
     // Filter out protected fields from request body
@@ -227,14 +274,26 @@ export const updateArticle = async (req, res, next) => {
       throw createError(400, "No valid fields to update");
     }
 
-    const updatedArticle = await Article.findByIdAndUpdate(
-      req.params.id,
+    const article = await Article.findById(req.params.id).select(
+      "+pendingChanges",
+    );
+    if (!article) throw createError(404, "Article not found");
+
+    // Authors' edits to an approved article need an admin's approval
+    if (article.status === "approved" && req.user.role !== "admin") {
+      const queued = await queueChanges(article, updateData);
+      return res.status(queued.pendingChanges ? 202 : 200).json(queued);
+    }
+
+    const updatedArticle = await Article.findOneAndUpdate(
+      // An approval in the meantime must not let this edit skip the review
+      { _id: article._id, status: article.status },
       updateData,
       { returnDocument: "after", runValidators: true }, // return the updated doc
     )
       .populate("author", "name email role") // Populate author details
       .select("-__v");
-    if (!updatedArticle) throw createError(404, "Article not found");
+    if (!updatedArticle) throw createEditConflict();
 
     res.json(updatedArticle);
   } catch (err) {
@@ -266,18 +325,17 @@ export const getMyArticles = async (req, res, next) => {
     }
 
     // Sort options (default: newest first)
-    const sortBy = req.query.sortBy || "createdAt";
-    const order = req.query.order === "asc" ? 1 : -1;
+    const { field, order } = getSortParams(req.query);
 
     // Execute query with pagination
     const [articles, total] = await Promise.all([
       Article.find(query)
-        .sort({ [sortBy]: order })
+        .sort({ [field]: order })
         .skip(skip)
         .limit(limit)
         .populate("author", "name email role")
         .populate("reviewedBy", reviewerFieldsFor(req.user))
-        .select("-__v"),
+        .select("-__v +pendingChanges"),
       Article.countDocuments(query),
     ]);
 
@@ -323,42 +381,118 @@ export const submitForReview = async (req, res, next) => {
   }
 };
 
-// Get pending articles (Admin only)
+// Get new articles and changes waiting for review (Admin only)
 export const getPendingArticles = async (req, res, next) => {
   try {
     const { page, limit, skip } = getPaginationParams(req.query);
 
-    const query = { status: "pending" };
+    const query = {
+      $or: [{ status: "pending" }, { "pendingChanges.status": "pending" }],
+    };
 
-    // Sort options (default: oldest first for review queue)
-    const sortBy = req.query.sortBy || "submittedAt";
-    const order = req.query.order === "asc" ? 1 : -1;
+    const { field, order } = getSortParams(req.query, "submittedAt");
+    // Waiting changes have their own submission date
+    const sortKey =
+      field === "submittedAt"
+        ? { $ifNull: ["$pendingChanges.submittedAt", "$submittedAt"] }
+        : `$${field}`;
 
-    const [articles, total] = await Promise.all([
-      Article.find(query)
-        .sort({ [sortBy]: order })
-        .skip(skip)
-        .limit(limit)
-        .populate("author", "name email role")
-        .select("-__v"),
+    const [items, total] = await Promise.all([
+      Article.aggregate([
+        { $match: query },
+        { $addFields: { sortKey } },
+        { $sort: { sortKey: order, _id: order } },
+        { $skip: skip },
+        { $limit: limit },
+        { $project: { sortKey: 0, __v: 0 } },
+      ]),
       Article.countDocuments(query),
     ]);
+    const articles = await Article.populate(
+      items.map((item) => Article.hydrate(item)),
+      { path: "author", select: "name email role" },
+    );
+    const queue = articles.map((article) => ({
+      ...article.toJSON(),
+      ...(article.status === "pending"
+        ? { reviewType: "new" }
+        : {
+            reviewType: "changes",
+            revision: article.pendingChanges.revision,
+          }),
+    }));
 
-    res.json(createPaginationResponse(articles, total, page, limit));
+    res.json(createPaginationResponse(queue, total, page, limit));
   } catch (err) {
     next(err);
   }
 };
 
-// Approve article (Admin only)
+const createOutdatedReview = () =>
+  createError(
+    409,
+    "This was edited after you opened it. Review the latest version.",
+  );
+
+// Refuse a review of waiting changes unless it is about their latest version
+const checkRevision = (pendingChanges, revision) => {
+  if (!revision) {
+    throw createError(400, "The revision you reviewed is required");
+  }
+  if (revision !== pendingChanges.revision) throw createOutdatedReview();
+};
+
+// Apply waiting changes to the live article
+const approveChanges = async (article, revision, reviewer) => {
+  checkRevision(article.pendingChanges, revision);
+  const { changes } = article.toObject().pendingChanges;
+
+  try {
+    const updatedArticle = await Article.findOneAndUpdate(
+      {
+        _id: article._id,
+        "pendingChanges.revision": revision,
+        "pendingChanges.status": "pending",
+      },
+      {
+        $set: { ...changes, reviewedAt: new Date(), reviewedBy: reviewer._id },
+        $unset: { pendingChanges: 1 },
+      },
+      { returnDocument: "after", runValidators: true },
+    );
+    if (!updatedArticle) throw createOutdatedReview();
+    return updatedArticle;
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+    throw createError(
+      409,
+      `Another article already uses the slug "${changes.slug}". Nothing was changed.`,
+    );
+  }
+};
+
+// Approve an article, or the changes waiting for it (Admin only)
 export const approveArticle = async (req, res, next) => {
   try {
-    const article = await Article.findById(req.params.id);
+    const { revision } = req.body;
+    const article = await Article.findById(req.params.id).select(
+      "+pendingChanges",
+    );
 
     if (!article) throw createError(404, "Article not found");
 
+    if (article.pendingChanges?.status === "pending") {
+      const updatedArticle = await approveChanges(article, revision, req.user);
+      await updatedArticle.populate("author", "name email role");
+      await updatedArticle.populate("reviewedBy", "name email");
+      return res.json({
+        message: "Changes approved successfully",
+        article: updatedArticle,
+      });
+    }
+
     if (article.status !== "pending") {
-      throw createError(400, "Can only approve articles with pending status");
+      throw createError(400, "Can only approve articles or changes that are waiting for review");
     }
 
     article.status = "approved";

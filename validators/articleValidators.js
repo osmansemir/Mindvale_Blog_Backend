@@ -124,6 +124,15 @@ export const articleSlugSchema = z.object({
 });
 
 /**
+ * Validation schema for approving an article. The body itself is optional.
+ */
+export const approveArticleSchema = z
+  .object({
+    revision: z.string("Revision must be a string").optional(),
+  })
+  .default({});
+
+/**
  * Validation schema for rejecting an article
  */
 export const rejectArticleSchema = z.object({

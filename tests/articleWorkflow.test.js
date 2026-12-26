@@ -26,6 +26,11 @@ beforeEach(async () => {
 const readById = (article, user) =>
   request("GET", `/articles/by-id/${article._id}`, { token: user?.token });
 
+const listIds = async (path, user) => {
+  const { body } = await request("GET", path, { token: user?.token });
+  return body.data.map((article) => article._id);
+};
+
 describe("review workflow", () => {
   test("a draft becomes public once submitted and approved", async () => {
     const draft = await createDraft(author);
@@ -168,12 +173,7 @@ describe("visibility of unapproved articles", () => {
     await createUnapproved();
     const approved = await publish(author, admin);
 
-    const idsFor = async (user) => {
-      const { body } = await request("GET", `/articles/user/${author.id}`, {
-        token: user?.token,
-      });
-      return body.data.map((article) => article._id);
-    };
+    const idsFor = (user) => listIds(`/articles/user/${author.id}`, user);
 
     assert.deepEqual(await idsFor(undefined), [approved._id]);
     assert.deepEqual(await idsFor(otherAuthor), [approved._id]);
@@ -185,12 +185,7 @@ describe("visibility of unapproved articles", () => {
     const [draft] = await createUnapproved();
     const approved = await publish(author, admin);
 
-    const idsFor = async (user) => {
-      const { body } = await request("GET", "/articles?status=draft", {
-        token: user?.token,
-      });
-      return body.data.map((article) => article._id);
-    };
+    const idsFor = (user) => listIds("/articles?status=draft", user);
 
     assert.deepEqual(await idsFor(undefined), [approved._id]);
     assert.deepEqual(await idsFor(author), [approved._id]);
@@ -212,7 +207,10 @@ describe("visibility of unapproved articles", () => {
 
   test("a deleted author's token no longer gives access", async () => {
     const draft = await createDraft(author);
-    await request("DELETE", `/users/${author.id}`, { token: admin.token });
+    const deletion = await request("DELETE", `/users/${author.id}`, {
+      token: admin.token,
+    });
+    assert.equal(deletion.status, 200);
 
     assert.equal((await readById(draft, author)).status, 404);
   });

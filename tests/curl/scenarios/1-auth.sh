@@ -1,6 +1,7 @@
 # shellcheck shell=bash disable=SC2154
 section "Register"
-new_user() { jq -nc --argjson f "$1" '{name: "New User", email: "new@example.com", password: "password123"} + $f'; }
+new_user() { jq -nc --argjson f "$1" --arg p "$PASSWORD" '{name: "New User", email: "new@example.com", password: $p} + $f'; }
+credentials() { jq -nc --arg e "$1" --arg p "$2" '{email: $e, password: $p}'; }
 
 call POST /auth/register "" "$(new_user '{}')"
 check "a visitor can register" 201 '.message == "User registered successfully"'
@@ -24,22 +25,22 @@ call POST /auth/register "" "$(new_user '{"password":"1234567"}')"
 check "a password of 7 characters is too short" 400 '.errors[0].field == "password"'
 call POST /auth/register "" "$(new_user "{\"password\":\"$(repeat a 73)\"}")"
 check "a password of 73 bytes is too long" 400 '.errors[0].message == "Password must not exceed 72 bytes"'
-call POST /auth/register "" "$(new_user "{\"email\":\"long@example.com\",\"password\":\"$(repeat a 72)\"}")"
+call POST /auth/register "" "$(new_user "{\"email\":\"long@example.com\",\"password\":\"$PASSWORD$(repeat a 40)\"}")"
 check "a password of 72 bytes is accepted" 201
 call POST /auth/register "" "$(new_user '{"password":"          "}')"
 check "a password cannot be only spaces" 400 '.errors[0].field == "password"'
 
 section "Log in"
-call POST /auth/login "" '{"email":"new@example.com","password":"password123"}'
+call POST /auth/login "" "$(credentials new@example.com "$PASSWORD")"
 check "a user gets a token and their account, without the password" 200 \
   '(.token | length > 20) and .user.role == "user" and (.user | has("password") | not)'
-call POST /auth/login "" '{"email":"NEW@Example.com","password":"password123"}'
+call POST /auth/login "" "$(credentials NEW@Example.com "$PASSWORD")"
 check "the case of the email does not matter" 200
 call POST /auth/login "" '{"email":"new@example.com","password":"wrong-password"}'
 check "a wrong password is refused" 400 '.message == "Invalid email or password"'
-call POST /auth/login "" '{"email":"nobody@example.com","password":"password123"}'
+call POST /auth/login "" "$(credentials nobody@example.com "$PASSWORD")"
 check "an unknown email gets the same answer" 400 '.message == "Invalid email or password"'
-call POST /auth/login "" '{"email":"new@example.com","password":" password123 "}'
+call POST /auth/login "" "$(credentials new@example.com " $PASSWORD ")"
 check "spaces around a password are part of it" 400
 call POST /auth/login "" '{"email":{"$ne":null},"password":{"$ne":null}}'
 check "a query operator is not accepted as a login" 400 '.errors | length == 2'

@@ -1,6 +1,6 @@
 # Testing the API with curl
 
-You need `curl`, `jq` and Node.js, and to have run `pnpm install`. Everything here uses a temporary database that is deleted afterwards. It never uses the `MONGO_URI` in your `.env`.
+You need `curl`, `jq` and Node.js, and to have run `pnpm install`. Unless you add `--database`, everything here uses a temporary database that is deleted afterwards, never the `MONGO_URI` in your `.env`.
 
 ## Run every scenario
 
@@ -26,6 +26,14 @@ SHOW=1 pnpm test:curl
 
 Edits that race an approval are covered by `pnpm test`, which can send requests at the same moment.
 
+### On a real database
+
+```sh
+pnpm test:curl --database
+```
+
+This runs the same scenarios on the `MONGO_URI` of the app, from the environment or `.env`. It only starts if the database has no articles. Afterwards, also when stopped with Ctrl+C, it deletes the articles and `@example.com` users it created and checks that all other users are unchanged. If the process is killed or loses its connection, that cleanup may not happen. While it runs, the test articles are visible to anyone using that database.
+
 ## Try it by hand
 
 Start a temporary API with ready-made accounts and leave it running:
@@ -34,13 +42,13 @@ Start a temporary API with ready-made accounts and leave it running:
 pnpm test:curl --serve
 ```
 
-It prints `export` lines with the address and a token for each account. Paste them into a second terminal, then run the commands below there. Rate limits are off on this server.
+It prints `export` lines with the address, the password and a token for each account. Paste them into a second terminal, then run the commands below there. Rate limits are off on this server.
 
 ### Log in and use the token
 
 ```bash
 curl -s "$API/auth/login" -H "Content-Type: application/json" \
-  -d '{"email":"author@example.com","password":"password123"}' | jq
+  -d "{\"email\":\"author@example.com\",\"password\":\"$PASSWORD\"}" | jq
 
 curl -s "$API/auth/me" -H "Authorization: Bearer $AUTHOR" | jq
 ```

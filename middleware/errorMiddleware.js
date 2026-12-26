@@ -1,3 +1,5 @@
+import logger from "../utils/logger.js";
+
 const errorHandler = (err, req, res, next) => {
   let statusCode = err.statusCode || 500;
   let message = err.message || "Internal Server Error";
@@ -33,12 +35,13 @@ const errorHandler = (err, req, res, next) => {
     message = "Your token has expired. Please log in again.";
   }
 
+  // Stack traces are only for the server logs, never for clients
+  if (statusCode >= 500) logger.error(err.stack || message);
+
   res.status(statusCode).json({
     success: false,
     statusCode,
     message,
-    // Include stack trace only in development
-    stack: process.env.NODE_ENV === "production" ? undefined : err.stack,
   });
 };
 

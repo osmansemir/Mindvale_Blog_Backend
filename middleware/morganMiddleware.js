@@ -1,6 +1,7 @@
 import morgan from "morgan";
 import chalk from "chalk";
 import util from "util";
+import { redact } from "../utils/redact.js";
 
 // --- Middleware to capture response body ---
 export const captureResponseBody = (req, res, next) => {
@@ -16,16 +17,16 @@ export const captureResponseBody = (req, res, next) => {
 // --- Custom morgan tokens ---
 morgan.token("body", (req) => {
   if (!req.body || Object.keys(req.body).length === 0) return "{}";
-  return util.inspect(req.body, { colors: true, depth: null });
+  return util.inspect(redact(req.body), { colors: true, depth: null });
 });
 
 morgan.token("query", (req) => {
   if (!req.query || Object.keys(req.query).length === 0) return "{}";
-  return util.inspect(req.query, { colors: true, depth: null });
+  return util.inspect(redact(req.query), { colors: true, depth: null });
 });
 
 morgan.token("headers", (req) =>
-  util.inspect(req.headers, { colors: true, depth: 1 }),
+  util.inspect(redact(req.headers), { colors: true, depth: 1 }),
 );
 
 morgan.token("res-body", (req, res) => {
@@ -33,7 +34,7 @@ morgan.token("res-body", (req, res) => {
   // pretty-print JSON if possible
   try {
     const parsed = JSON.parse(res.locals.body);
-    return util.inspect(parsed, { colors: true, depth: null });
+    return util.inspect(redact(parsed), { colors: true, depth: null });
   } catch {
     return String(res.locals.body);
   }

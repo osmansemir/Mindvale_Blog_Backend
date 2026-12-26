@@ -1,23 +1,16 @@
 import { z } from "zod";
+import { requiredString } from "./requiredString.js";
 
 /**
  * Validation schema for creating an article
  */
 export const createArticleSchema = z.object({
-  title: z
-    .string({
-      required_error: "Title is required",
-      invalid_type_error: "Title must be a string",
-    })
+  title: requiredString("Title is required", "Title must be a string")
     .min(3, "Title must be at least 3 characters")
     .max(200, "Title must not exceed 200 characters")
     .trim(),
 
-  slug: z
-    .string({
-      required_error: "Slug is required",
-      invalid_type_error: "Slug must be a string",
-    })
+  slug: requiredString("Slug is required", "Slug must be a string")
     .min(3, "Slug must be at least 3 characters")
     .max(200, "Slug must not exceed 200 characters")
     .regex(
@@ -26,20 +19,18 @@ export const createArticleSchema = z.object({
     )
     .trim(),
 
-  description: z
-    .string({
-      required_error: "Description is required",
-      invalid_type_error: "Description must be a string",
-    })
+  description: requiredString(
+    "Description is required",
+    "Description must be a string",
+  )
     .min(10, "Description must be at least 10 characters")
     .max(500, "Description must not exceed 500 characters")
     .trim(),
 
-  markdown: z
-    .string({
-      required_error: "Markdown content is required",
-      invalid_type_error: "Markdown must be a string",
-    })
+  markdown: requiredString(
+    "Markdown content is required",
+    "Markdown must be a string",
+  )
     .min(10, "Markdown content must be at least 10 characters")
     .max(100000, "Markdown content must not exceed 100,000 characters"),
 
@@ -136,12 +127,11 @@ export const articleSlugSchema = z.object({
  * Validation schema for rejecting an article
  */
 export const rejectArticleSchema = z.object({
-  reason: z
-    .string({
-      required_error: "Rejection reason is required",
-    })
+  reason: requiredString(
+    "Rejection reason is required",
+    "Rejection reason must be a string",
+  )
     .min(10, "Rejection reason must be at least 10 characters")
     .max(500, "Rejection reason must not exceed 500 characters")
     .trim(),
 });
-

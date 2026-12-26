@@ -11,7 +11,7 @@ delete process.env.RENDER;
 process.env.NODE_ENV = "test"; // Turns rate limits off
 process.env.JWT_SECRET = "test-only-secret";
 
-const PASSWORD = "password123";
+export const PASSWORD = "password123";
 
 let baseUrl;
 let databaseUri;

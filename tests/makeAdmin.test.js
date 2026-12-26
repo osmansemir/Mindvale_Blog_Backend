@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { test } from "node:test";
 import mongoose from "mongoose";
-import { getDatabaseUri, request, signIn, useApi } from "./helpers/api.js";
+import {
+  getDatabaseUri,
+  PASSWORD,
+  request,
+  signIn,
+  useApi,
+} from "./helpers/api.js";
 
 useApi();
 
@@ -23,7 +29,7 @@ const makeAdmin = async (args, uri = getDatabaseUri()) => {
   return { exitCode, output };
 };
 
-const account = async ({ token }) => {
+const getAccount = async ({ token }) => {
   const { body } = await request("GET", "/auth/me", { token });
   return body.user;
 };
@@ -35,8 +41,8 @@ test("the command promotes the user with that email to admin", async () => {
   const { exitCode, output } = await makeAdmin([user.email]);
   assert.equal(exitCode, 0, output);
   assert.match(output, new RegExp(`${user.email} is now an admin`));
-  assert.equal((await account(user)).role, "admin");
-  assert.equal((await account(bystander)).role, "author");
+  assert.equal((await getAccount(user)).role, "admin");
+  assert.equal((await getAccount(bystander)).role, "author");
 });
 
 test("the email matches however it is capitalised", async () => {
@@ -44,7 +50,7 @@ test("the email matches however it is capitalised", async () => {
 
   const { exitCode, output } = await makeAdmin([user.email.toUpperCase()]);
   assert.equal(exitCode, 0, output);
-  assert.equal((await account(user)).role, "admin");
+  assert.equal((await getAccount(user)).role, "admin");
 });
 
 test("a promoted user keeps their password", async () => {
@@ -52,7 +58,7 @@ test("a promoted user keeps their password", async () => {
   await makeAdmin([user.email]);
 
   const { status, body } = await request("POST", "/auth/login", {
-    body: { email: user.email, password: "password123" },
+    body: { email: user.email, password: PASSWORD },
   });
   assert.equal(status, 200);
   assert.equal(body.user.role, "admin");
@@ -95,12 +101,12 @@ test("an unknown email leaves an empty database empty", async () => {
 
 test("someone who is already an admin is left unchanged", async () => {
   const admin = await signIn("admin");
-  const before = await account(admin);
+  const before = await getAccount(admin);
 
   const { exitCode, output } = await makeAdmin([admin.email]);
   assert.equal(exitCode, 0, output);
   assert.match(output, new RegExp(`${admin.email} is already an admin`));
-  assert.deepEqual(await account(admin), before);
+  assert.deepEqual(await getAccount(admin), before);
 });
 
 test("the command explains its usage unless given exactly one email", async () => {
@@ -111,7 +117,7 @@ test("the command explains its usage unless given exactly one email", async () =
     assert.equal(exitCode, 1, output);
     assert.match(output, /Usage: pnpm make-admin <email>/);
   }
-  assert.equal((await account(user)).role, "user");
+  assert.equal((await getAccount(user)).role, "user");
 });
 
 test("a failed connection does not reveal the credentials", async () => {

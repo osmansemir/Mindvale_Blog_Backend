@@ -12,6 +12,7 @@ import {
   getPendingArticles,
   approveArticle,
   rejectArticle,
+  withdrawChanges,
   getSlugs,
   getTags,
 } from "../controllers/articleController.js";
@@ -27,6 +28,7 @@ import {
   updateArticleSchema,
   articleIdSchema,
   articleSlugSchema,
+  approveArticleSchema,
   rejectArticleSchema,
 } from "../validators/articleValidators.js";
 import { createArticleLimiter } from "../middleware/rateLimiter.js";
@@ -90,6 +92,13 @@ router.post(
   validateParams(articleIdSchema),
   submitForReview,
 ); // Submit draft for review
+router.delete(
+  "/:id/pending-changes",
+  protect,
+  authorizeRoles("admin", "author"),
+  validateParams(articleIdSchema),
+  withdrawChanges,
+); // Withdraw changes waiting for review
 
 // Admin review routes
 router.get(
@@ -103,8 +112,9 @@ router.post(
   protect,
   authorizeRoles("admin"),
   validateParams(articleIdSchema),
+  validate(approveArticleSchema),
   approveArticle,
-); // Approve article
+); // Approve article, or the changes waiting for it
 router.post(
   "/:id/reject",
   protect,
@@ -112,6 +122,6 @@ router.post(
   validateParams(articleIdSchema),
   validate(rejectArticleSchema),
   rejectArticle,
-); // Reject article with reason
+); // Reject article, or the changes waiting for it, with reason
 
 export default router;

@@ -1,5 +1,29 @@
 import mongoose from "mongoose";
 
+// An author's edits to an approved article, waiting for review or rejected
+const pendingChangesSchema = new mongoose.Schema(
+  {
+    // Proposed values, only for the fields that differ from the live article
+    changes: {
+      title: String,
+      slug: String,
+      tags: { type: [String], default: undefined },
+      description: String,
+      markdown: String,
+      featured: Boolean,
+    },
+    // Replaced on every edit, so a review can name the version it is about
+    revision: { type: String, required: true },
+    status: { type: String, enum: ["pending", "rejected"], default: "pending" },
+    submittedAt: { type: Date, required: true },
+    // Set when an admin rejects the changes
+    rejectionReason: String,
+    reviewedAt: Date,
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  },
+  { _id: false },
+);
+
 const articleSchema = new mongoose.Schema(
   {
     title: {
@@ -57,6 +81,10 @@ const articleSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       default: null,
+    },
+    pendingChanges: {
+      type: pendingChangesSchema,
+      select: false, // Never public: only load it for the author and admins
     },
   },
   {

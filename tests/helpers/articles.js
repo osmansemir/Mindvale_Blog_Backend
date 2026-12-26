@@ -27,14 +27,28 @@ export const createDraft = async (author, fields = {}) => {
 export const submit = (user, article) =>
   request("POST", `/articles/${article._id}/submit`, { token: user.token });
 
-export const approve = (user, article) =>
-  request("POST", `/articles/${article._id}/approve`, { token: user.token });
+export const edit = (user, article, body) =>
+  request("PUT", `/articles/edit/${article._id}`, { token: user.token, body });
 
-export const reject = (user, article, reason) =>
+export const approve = (user, article, revision) =>
+  request("POST", `/articles/${article._id}/approve`, {
+    token: user.token,
+    body: revision === undefined ? undefined : { revision },
+  });
+
+export const reject = (user, article, reason, revision) =>
   request("POST", `/articles/${article._id}/reject`, {
     token: user.token,
-    body: { reason },
+    body: { reason, revision },
   });
+
+/** Everything waiting for an admin's review */
+export const reviewQueue = async (admin, query = "") => {
+  const response = await request("GET", `/articles/admin/pending${query}`, {
+    token: admin.token,
+  });
+  return expectStatus(response, 200).data;
+};
 
 /** Create an article and take it through review until it is public */
 export const publish = async (author, admin, fields) => {

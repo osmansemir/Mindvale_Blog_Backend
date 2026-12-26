@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
+import mongoose from "mongoose";
 import { request, signIn, useApi } from "./helpers/api.js";
 import {
   approve,
   createDraft,
+  edit,
   publish,
   reject,
+  reviewQueue,
   submit,
 } from "./helpers/articles.js";
 
@@ -103,6 +106,67 @@ describe("review workflow", () => {
 
     assert.equal((await approve(admin, draft)).status, 400);
     assert.equal((await reject(admin, draft, REASON)).status, 400);
+  });
+
+  test("a review of a new article is refused if the author has edited since", async () => {
+    const draft = await createDraft(author);
+    await submit(author, draft);
+    const [{ revision }] = await reviewQueue(admin);
+    await edit(author, draft, { title: "Not reviewed yet" });
+
+    for (const review of [
+      await approve(admin, draft, revision),
+      await reject(admin, draft, REASON, revision),
+    ]) {
+      assert.equal(review.status, 409);
+      assert.match(review.body.message, /edited or reviewed after you opened it/);
+    }
+    assert.equal((await readById(draft)).status, 404);
+
+    const [latest] = await reviewQueue(admin);
+    assert.equal(latest.status, "pending");
+    const approved = await approve(admin, draft, latest.revision);
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.article.title, "Not reviewed yet");
+  });
+
+  test("an edit made during the approval never goes live unreviewed", async () => {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const draft = await createDraft(author);
+      await submit(author, draft);
+      const [{ revision }] = await reviewQueue(admin);
+
+      const [approval] = await Promise.all([
+        approve(admin, draft, revision),
+        edit(author, draft, { title: "Not reviewed" }),
+      ]);
+      const read = await readById(draft);
+      if (approval.status === 200) {
+        assert.equal(read.body.title, draft.title);
+      } else {
+        assert.equal(approval.status, 409);
+        assert.equal(read.status, 404);
+        await approve(admin, draft); // Empty the queue for the next attempt
+      }
+    }
+  });
+
+  test("an empty revision is refused instead of skipping the check", async () => {
+    const draft = await createDraft(author);
+    await submit(author, draft);
+
+    assert.equal((await approve(admin, draft, "")).status, 400);
+    assert.equal((await readById(draft)).status, 404);
+  });
+
+  test("a new article can be rejected by its latest revision", async () => {
+    const draft = await createDraft(author);
+    await submit(author, draft);
+    const [{ revision }] = await reviewQueue(admin);
+
+    const { status, body } = await reject(admin, draft, REASON, revision);
+    assert.equal(status, 200);
+    assert.equal(body.article.rejectionReason, REASON);
   });
 
   test("pending and approved articles cannot be submitted", async () => {
@@ -213,5 +277,39 @@ describe("visibility of unapproved articles", () => {
     assert.equal(deletion.status, 200);
 
     assert.equal((await readById(draft, author)).status, 404);
+  });
+});
+
+describe("articles stored without newer fields", () => {
+  const removeField = (article, field) =>
+    mongoose.connection
+      .collection("articles")
+      .updateOne(
+        { _id: new mongoose.Types.ObjectId(article._id) },
+        { $unset: { [field]: 1 } },
+      );
+
+  test("a draft without a status can still be edited", async () => {
+    for (const user of [author, admin]) {
+      const draft = await createDraft(author);
+      await removeField(draft, "status");
+
+      const { status, body } = await edit(user, draft, { title: "New title" });
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.equal(body.title, "New title");
+    }
+  });
+
+  test("a pending article without updatedAt can still be reviewed", async () => {
+    const draft = await createDraft(author);
+    await submit(author, draft);
+    await removeField(draft, "updatedAt");
+
+    const [{ revision }] = await reviewQueue(admin);
+    await edit(author, draft, { title: "Not reviewed yet" });
+    assert.equal((await approve(admin, draft, revision)).status, 409);
+
+    await removeField(draft, "updatedAt");
+    assert.equal((await approve(admin, draft, revision)).status, 200);
   });
 });

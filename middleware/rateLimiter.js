@@ -1,10 +1,21 @@
-import rateLimit from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
+
+/**
+ * Identify clients by their own IP instead of the proxy's.
+ * Render serves all traffic through Cloudflare, which sets CF-Connecting-IP.
+ * Elsewhere clients could forge that header, so it is only trusted on Render.
+ */
+export const getClientKey = (req) => {
+  const clientIp = process.env.RENDER && req.get("cf-connecting-ip");
+  return ipKeyGenerator(clientIp || req.ip);
+};
 
 /**
  * Rate limiter for authentication endpoints
  * Prevents brute-force attacks on login/register
  */
 export const authLimiter = rateLimit({
+  keyGenerator: getClientKey,
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5, // Limit each IP to 5 requests per windowMs
   message: {
@@ -24,6 +35,7 @@ export const authLimiter = rateLimit({
  * Prevents spam article creation
  */
 export const createArticleLimiter = rateLimit({
+  keyGenerator: getClientKey,
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 10, // Limit each IP to 10 article creations per hour
   message: {
@@ -41,6 +53,7 @@ export const createArticleLimiter = rateLimit({
  * Prevents API abuse
  */
 export const apiLimiter = rateLimit({
+  keyGenerator: getClientKey,
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100, // Limit each IP to 100 requests per 15 minutes
   message: {
@@ -58,6 +71,7 @@ export const apiLimiter = rateLimit({
  * Used for role changes, account deletion, etc.
  */
 export const strictLimiter = rateLimit({
+  keyGenerator: getClientKey,
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 3, // Limit each IP to 3 requests per hour
   message: {

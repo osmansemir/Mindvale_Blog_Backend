@@ -11,6 +11,10 @@ const canViewUnapproved = (user, authorId) =>
   Boolean(user) &&
   (user.role === "admin" || user._id.toString() === authorId?.toString());
 
+// Author emails are only included for admins
+const authorFieldsFor = (user) =>
+  user?.role === "admin" ? "name email role" : "name role";
+
 // Get all articles with pagination
 export const getArticles = async (req, res, next) => {
   try {
@@ -65,7 +69,7 @@ export const getArticles = async (req, res, next) => {
         .sort({ [sortBy]: order })
         .skip(skip)
         .limit(limit)
-        .populate("author", "name email role") // Populate author details
+        .populate("author", authorFieldsFor(req.user)) // Populate author details
         .select("-__v"), // Exclude version key
       Article.countDocuments(query),
     ]);
@@ -116,7 +120,7 @@ export const getUserArticles = async (req, res, next) => {
         .sort({ [sortBy]: order })
         .skip(skip)
         .limit(limit)
-        .populate("author", "name email role") // Populate author details
+        .populate("author", authorFieldsFor(req.user)) // Populate author details
         .select("-__v"),
       Article.countDocuments(query),
     ]);
@@ -132,7 +136,7 @@ export const getUserArticles = async (req, res, next) => {
 export const getArticle = async (req, res, next) => {
   try {
     const article = await Article.findOne({ slug: req.params.slug })
-      .populate("author", "name email role") // Populate author details
+      .populate("author", authorFieldsFor(req.user)) // Populate author details
       .select("-__v");
     if (
       !article ||
@@ -151,7 +155,7 @@ export const getArticle = async (req, res, next) => {
 export const getArticleById = async (req, res, next) => {
   try {
     const article = await Article.findOne({ _id: req.params.id })
-      .populate("author", "name email role") // Populate author details
+      .populate("author", authorFieldsFor(req.user)) // Populate author details
       .select("-__v");
     if (
       !article ||

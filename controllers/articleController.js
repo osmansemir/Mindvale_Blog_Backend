@@ -226,7 +226,7 @@ export const updateArticle = async (req, res, next) => {
     const updatedArticle = await Article.findByIdAndUpdate(
       req.params.id,
       updateData,
-      { new: true, runValidators: true }, // return the updated doc
+      { returnDocument: "after", runValidators: true }, // return the updated doc
     )
       .populate("author", "name email role") // Populate author details
       .select("-__v");

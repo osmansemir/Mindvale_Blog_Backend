@@ -49,7 +49,7 @@ A comprehensive RESTful API for a blog platform with authentication, role-based 
 
 - **Runtime:** Node.js 24
 - **Framework:** Express.js 5.1.0
-- **Database:** MongoDB (Mongoose 8.19.1)
+- **Database:** MongoDB (Mongoose 9.13.6)
 - **Authentication:** JWT (jsonwebtoken 9.0.2)
 - **Validation:** Zod 4.1.12
 - **Security:** Helmet 8.1.0, express-rate-limit 8.1.0

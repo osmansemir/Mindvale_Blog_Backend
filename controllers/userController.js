@@ -44,7 +44,7 @@ export const upgradeToAuthor = async (req, res, next) => {
     const updatedUser = await User.findByIdAndUpdate(
       userId,
       { role: "author" },
-      { new: true },
+      { returnDocument: "after" },
     ).select("-password");
 
     res.json({
@@ -80,7 +80,7 @@ export const updateUserRole = async (req, res, next) => {
     const updatedUser = await User.findByIdAndUpdate(
       targetUserId,
       { role },
-      { new: true },
+      { returnDocument: "after" },
     ).select("-password");
 
     if (!updatedUser) throw createError(404, "User not found");

@@ -432,8 +432,7 @@ GET /api/articles/my/articles?status=rejected
       "rejectionReason": "Please fix the typos in paragraph 3",
       "reviewedBy": {
         "_id": "507f1f77bcf86cd799439013",
-        "name": "Admin User",
-        "email": "admin@example.com"
+        "name": "Admin User"
       },
       "reviewedAt": "2025-10-18T11:00:00.000Z"
     }
@@ -441,6 +440,8 @@ GET /api/articles/my/articles?status=rejected
   "pagination": { ... }
 }
 ```
+
+**Note:** `reviewedBy` includes the reviewer's `email` only for admins.
 
 ---
 

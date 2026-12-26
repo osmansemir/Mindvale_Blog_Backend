@@ -232,7 +232,6 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
       "author": {
         "_id": "507f1f77bcf86cd799439012",
         "name": "John Doe",
-        "email": "john@example.com",
         "role": "author"
       },
       "createdAt": "2025-10-18T10:00:00.000Z",
@@ -252,7 +251,7 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
 }
 ```
 
-**Note:** Public users only see approved articles. Admins can filter by status.
+**Note:** Public users only see approved articles. Admins can filter by status. The author's `email` is only included for admins, here and in the other article read endpoints below.
 
 ---
 
@@ -281,7 +280,6 @@ GET /api/articles/getting-started-with-nodejs
   "author": {
     "_id": "507f1f77bcf86cd799439012",
     "name": "John Doe",
-    "email": "john@example.com",
     "role": "author"
   },
   "createdAt": "2025-10-18T10:00:00.000Z",

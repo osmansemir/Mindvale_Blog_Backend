@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { request, signIn, useApi } from "./helpers/api.js";
+
+useApi();
+
+const jane = {
+  name: "Jane Doe",
+  email: "jane@example.com",
+  password: "password123",
+};
+
+const register = (body) => request("POST", "/auth/register", { body });
+const login = (body) => request("POST", "/auth/login", { body });
+
+const assertInvalid = (response, errors) => {
+  assert.equal(response.status, 400);
+  assert.deepEqual(response.body, {
+    success: false,
+    statusCode: 400,
+    message: "Validation failed",
+    errors,
+  });
+};
+
+describe("registration", () => {
+  test("a visitor can register, log in and see their account", async () => {
+    const registered = await register(jane);
+    assert.equal(registered.status, 201);
+    assert.deepEqual(registered.body, {
+      message: "User registered successfully",
+    });
+
+    const { status, body } = await login({
+      email: jane.email,
+      password: jane.password,
+    });
+    assert.equal(status, 200);
+    assert.equal(body.message, "Login successful");
+    assert.equal(body.user.name, "Jane Doe");
+    assert.equal(body.user.email, "jane@example.com");
+    assert.equal(body.user.role, "user");
+
+    const me = await request("GET", "/auth/me", { token: body.token });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.user.email, "jane@example.com");
+    assert.equal("password" in me.body.user, false);
+  });
+
+  test("a visitor can register as an author", async () => {
+    await register({ ...jane, role: "author" });
+
+    const { body } = await login(jane);
+    assert.equal(body.user.role, "author");
+  });
+
+  test("nobody can register as an admin", async () => {
+    assertInvalid(await register({ ...jane, role: "admin" }), [
+      { field: "role", message: "Role must be either 'user' or 'author'" },
+    ]);
+  });
+
+  test("an email can only be registered once, whatever its case", async () => {
+    await register(jane);
+
+    const { status, body } = await register({
+      ...jane,
+      email: "JANE@example.com",
+    });
+    assert.equal(status, 400);
+    assert.equal(body.message, "Email already registered");
+  });
+
+  test("missing fields are reported as required", async () => {
+    assertInvalid(await register({}), [
+      { field: "name", message: "Name is required" },
+      { field: "email", message: "Email is required" },
+      { field: "password", message: "Password is required" },
+    ]);
+  });
+
+  test("fields of the wrong type are reported as such", async () => {
+    assertInvalid(await register({ name: 1, email: 2, password: 3 }), [
+      { field: "name", message: "Name must be a string" },
+      { field: "email", message: "Email must be a string" },
+      { field: "password", message: "Password must be a string" },
+    ]);
+  });
+
+  test("badly formatted fields are reported with the reason", async () => {
+    assertInvalid(
+      await register({ name: "J", email: "not-an-email", password: "short" }),
+      [
+        { field: "name", message: "Name must be at least 2 characters" },
+        { field: "email", message: "Invalid email format" },
+        {
+          field: "password",
+          message: "Password must be at least 8 characters",
+        },
+      ],
+    );
+  });
+});
+
+describe("login", () => {
+  test("a wrong password and an unknown email get the same answer", async () => {
+    await register(jane);
+
+    const attempts = [
+      { email: jane.email, password: "wrong-password" },
+      { email: "nobody@example.com", password: jane.password },
+    ];
+    for (const attempt of attempts) {
+      const { status, body } = await login(attempt);
+      assert.equal(status, 400);
+      assert.equal(body.message, "Invalid email or password");
+      assert.equal("token" in body, false);
+    }
+  });
+
+  test("missing fields are reported as required", async () => {
+    assertInvalid(await login({}), [
+      { field: "email", message: "Email is required" },
+      { field: "password", message: "Password is required" },
+    ]);
+  });
+
+  test("an empty password is reported as required", async () => {
+    assertInvalid(await login({ email: jane.email, password: "" }), [
+      { field: "password", message: "Password is required" },
+    ]);
+  });
+});
+
+describe("tokens", () => {
+  test("requests without a valid token are rejected", async () => {
+    const missing = await request("GET", "/auth/me");
+    assert.equal(missing.status, 401);
+
+    const invalid = await request("GET", "/auth/me", { token: "not-a-token" });
+    assert.equal(invalid.status, 401);
+    assert.equal(invalid.body.message, "Invalid token. Please log in again.");
+  });
+
+  test("the token of a deleted user is rejected", async () => {
+    const admin = await signIn("admin");
+    const author = await signIn("author");
+
+    const before = await request("GET", "/auth/me", { token: author.token });
+    assert.equal(before.status, 200);
+
+    const deletion = await request("DELETE", `/users/${author.id}`, {
+      token: admin.token,
+    });
+    assert.equal(deletion.status, 200);
+
+    const after = await request("GET", "/auth/me", { token: author.token });
+    assert.equal(after.status, 401);
+    assert.equal(after.body.message, "User no longer exists");
+  });
+});

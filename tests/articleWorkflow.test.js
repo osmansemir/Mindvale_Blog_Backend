@@ -1,0 +1,219 @@
+import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
+import { request, signIn, useApi } from "./helpers/api.js";
+import {
+  approve,
+  createDraft,
+  publish,
+  reject,
+  submit,
+} from "./helpers/articles.js";
+
+useApi();
+
+const REASON = "Please add more details";
+
+let author;
+let otherAuthor;
+let admin;
+
+beforeEach(async () => {
+  author = await signIn("author");
+  otherAuthor = await signIn("author");
+  admin = await signIn("admin");
+});
+
+const readById = (article, user) =>
+  request("GET", `/articles/by-id/${article._id}`, { token: user?.token });
+
+describe("review workflow", () => {
+  test("a draft becomes public once submitted and approved", async () => {
+    const draft = await createDraft(author);
+    assert.equal(draft.status, "draft");
+
+    const submitted = await submit(author, draft);
+    assert.equal(submitted.status, 200);
+    assert.equal(submitted.body.article.status, "pending");
+
+    const pending = await request("GET", "/articles/admin/pending", {
+      token: admin.token,
+    });
+    assert.deepEqual(
+      pending.body.data.map((article) => article._id),
+      [draft._id],
+    );
+
+    const approved = await approve(admin, draft);
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.article.status, "approved");
+    assert.equal(approved.body.article.reviewedBy._id, admin.id);
+
+    const read = await readById(draft);
+    assert.equal(read.status, 200);
+    assert.equal(read.body.title, draft.title);
+  });
+
+  test("a rejected article shows the reason and can be resubmitted", async () => {
+    const draft = await createDraft(author);
+    await submit(author, draft);
+
+    const rejected = await reject(admin, draft, REASON);
+    assert.equal(rejected.status, 200);
+    assert.equal(rejected.body.article.status, "rejected");
+
+    const mine = await request("GET", "/articles/my/articles?status=rejected", {
+      token: author.token,
+    });
+    assert.equal(mine.body.data.length, 1);
+    assert.equal(mine.body.data[0].rejectionReason, REASON);
+
+    const resubmitted = await submit(author, draft);
+    assert.equal(resubmitted.status, 200);
+    assert.equal(resubmitted.body.article.status, "pending");
+    assert.equal(resubmitted.body.article.rejectionReason, null);
+  });
+
+  test("a rejection needs a reason", async () => {
+    const draft = await createDraft(author);
+    await submit(author, draft);
+
+    const missing = await reject(admin, draft, undefined);
+    assert.equal(missing.status, 400);
+    assert.deepEqual(missing.body.errors, [
+      { field: "reason", message: "Rejection reason is required" },
+    ]);
+
+    const tooShort = await reject(admin, draft, "Too short");
+    assert.equal(tooShort.status, 400);
+    assert.deepEqual(tooShort.body.errors, [
+      {
+        field: "reason",
+        message: "Rejection reason must be at least 10 characters",
+      },
+    ]);
+  });
+
+  test("only pending articles can be reviewed", async () => {
+    const draft = await createDraft(author);
+
+    assert.equal((await approve(admin, draft)).status, 400);
+    assert.equal((await reject(admin, draft, REASON)).status, 400);
+  });
+
+  test("pending and approved articles cannot be submitted", async () => {
+    const article = await createDraft(author);
+    await submit(author, article);
+    assert.equal((await submit(author, article)).status, 400);
+
+    await approve(admin, article);
+    assert.equal((await submit(author, article)).status, 400);
+  });
+
+  test("authors cannot submit someone else's draft", async () => {
+    const draft = await createDraft(author);
+
+    assert.equal((await submit(otherAuthor, draft)).status, 403);
+  });
+
+  test("authors cannot review articles", async () => {
+    const draft = await createDraft(author);
+    await submit(author, draft);
+
+    assert.equal((await approve(author, draft)).status, 403);
+    assert.equal((await reject(author, draft, REASON)).status, 403);
+  });
+
+  test("users who are not authors cannot create articles", async () => {
+    const user = await signIn("user");
+
+    const { status } = await request("POST", "/articles", {
+      token: user.token,
+      body: {},
+    });
+    assert.equal(status, 403);
+  });
+});
+
+describe("visibility of unapproved articles", () => {
+  // One article in each unapproved status
+  const createUnapproved = async () => {
+    const draft = await createDraft(author);
+    const pending = await createDraft(author);
+    await submit(author, pending);
+    const rejected = await createDraft(author);
+    await submit(author, rejected);
+    await reject(admin, rejected, REASON);
+    return [draft, pending, rejected];
+  };
+
+  test("only the author and admins can read them", async () => {
+    for (const article of await createUnapproved()) {
+      const paths = [
+        `/articles/by-id/${article._id}`,
+        `/articles/${article.slug}`,
+      ];
+      for (const path of paths) {
+        const statusFor = async (user) =>
+          (await request("GET", path, { token: user?.token })).status;
+
+        assert.equal(await statusFor(undefined), 404);
+        assert.equal(await statusFor(otherAuthor), 404);
+        assert.equal(await statusFor(author), 200);
+        assert.equal(await statusFor(admin), 200);
+      }
+    }
+  });
+
+  test("an author's article list includes them only for that author and admins", async () => {
+    await createUnapproved();
+    const approved = await publish(author, admin);
+
+    const idsFor = async (user) => {
+      const { body } = await request("GET", `/articles/user/${author.id}`, {
+        token: user?.token,
+      });
+      return body.data.map((article) => article._id);
+    };
+
+    assert.deepEqual(await idsFor(undefined), [approved._id]);
+    assert.deepEqual(await idsFor(otherAuthor), [approved._id]);
+    assert.equal((await idsFor(author)).length, 4);
+    assert.equal((await idsFor(admin)).length, 4);
+  });
+
+  test("the main list includes them only when an admin filters by status", async () => {
+    const [draft] = await createUnapproved();
+    const approved = await publish(author, admin);
+
+    const idsFor = async (user) => {
+      const { body } = await request("GET", "/articles?status=draft", {
+        token: user?.token,
+      });
+      return body.data.map((article) => article._id);
+    };
+
+    assert.deepEqual(await idsFor(undefined), [approved._id]);
+    assert.deepEqual(await idsFor(author), [approved._id]);
+    assert.deepEqual(await idsFor(admin), [draft._id]);
+  });
+
+  test("their slugs and tags are not listed", async () => {
+    await createDraft(author, { tags: ["hidden"] });
+    const approved = await publish(author, admin, { tags: ["shown"] });
+
+    const slugs = await request("GET", "/articles/slugs");
+    assert.deepEqual(
+      slugs.body.map((article) => article.slug),
+      [approved.slug],
+    );
+    const tags = await request("GET", "/articles/tags");
+    assert.deepEqual(tags.body, ["shown"]);
+  });
+
+  test("a deleted author's token no longer gives access", async () => {
+    const draft = await createDraft(author);
+    await request("DELETE", `/users/${author.id}`, { token: admin.token });
+
+    assert.equal((await readById(draft, author)).status, 404);
+  });
+});

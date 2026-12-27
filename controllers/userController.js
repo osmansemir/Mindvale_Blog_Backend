@@ -33,12 +33,12 @@ const removeUnpublishedWork = async (author) => {
 
 export const deleteUser = async (req, res, next) => {
   try {
-    const user = await User.findById(req.params.id);
-    if (!user) throw createError(404, "User not found");
-
-    // The account goes last, so that deleting it again can finish a failed attempt
-    await removeUnpublishedWork(user._id);
-    await user.deleteOne();
+    // Before the account, so that deleting it again can finish a failed attempt
+    await removeUnpublishedWork(req.params.id);
+    const deleted = await User.findByIdAndDelete(req.params.id);
+    if (!deleted) throw createError(404, "User not found");
+    // Again, for anything the user saved while the account still worked
+    await removeUnpublishedWork(req.params.id);
     res.json({ message: "User deleted successfully" });
   } catch (err) {
     next(err);

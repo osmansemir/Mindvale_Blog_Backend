@@ -136,6 +136,8 @@ pnpm fill-fields --language de=first-slug,second-slug --language tr=third-slug
 
 Check the languages before adding `--write`. Naming an article also changes a language it already has.
 
+Run it right after deploying. Until then, older articles are missing when a list is filtered by language or date, and come last in public lists.
+
 It uses the same `MONGO_URI` as the app and prints which database that is. Apart from languages you name, it only fills in what is missing. It can safely run again.
 
 ### Placeholder Content

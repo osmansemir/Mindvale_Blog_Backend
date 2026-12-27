@@ -571,6 +571,9 @@ const approveChanges = async (article, revision, reviewer) => {
     return await reviewChanges(article, revision, {
       $set: {
         ...withReadingMinutes(changes),
+        // Articles from before publish dates get theirs from the previous review
+        publishedAt:
+          article.publishedAt ?? article.reviewedAt ?? article.createdAt,
         reviewedAt: new Date(),
         reviewedBy: reviewer._id,
       },

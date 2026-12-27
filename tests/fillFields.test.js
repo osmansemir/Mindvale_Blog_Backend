@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import mongoose from "mongoose";
 import { request, signIn, useApi } from "./helpers/api.js";
-import { createDraft, publish } from "./helpers/articles.js";
+import {
+  approve,
+  createDraft,
+  edit,
+  publish,
+  reviewQueue,
+} from "./helpers/articles.js";
 import { runScript } from "./helpers/command.js";
 
 useApi();
@@ -84,6 +90,21 @@ test("only approved articles get a publish date, from their review or creation",
   assert.equal(await dateOf(notReviewed), createdAt.toISOString());
   assert.equal(await dateOf(published), published.publishedAt);
   assert.equal(await dateOf(draft), null);
+});
+
+test("approving changes before the command runs keeps the original date", async () => {
+  const article = await publish(author, admin);
+  const reviewedAt = new Date("2024-05-06T07:08:09.000Z");
+  await makeOld(article, { reviewedAt });
+
+  await edit(author, article, { title: "New title" });
+  const [{ revision }] = await reviewQueue(admin);
+  assert.equal((await approve(admin, article, revision)).status, 200);
+  await fillFields("--write");
+
+  const { title, publishedAt } = await read(article);
+  assert.equal(title, "New title");
+  assert.equal(publishedAt, reviewedAt.toISOString());
 });
 
 test("existing articles become English, except those named with another language", async () => {

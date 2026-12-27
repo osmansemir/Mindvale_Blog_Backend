@@ -143,3 +143,12 @@ test("deleting the user again finishes the job after a failure", async () => {
   assert.deepEqual(await reviewQueue(admin), []);
   assert.equal((await deleteUser(author)).status, 404);
 });
+
+test("deleting the user again also removes work saved during the deletion", async () => {
+  const draft = await createDraft(author);
+  // As if the draft was saved just after the account was deleted
+  await User.deleteOne({ _id: author.id });
+
+  assert.equal((await deleteUser(author)).status, 404);
+  assert.equal(await readStatus(draft), 404);
+});

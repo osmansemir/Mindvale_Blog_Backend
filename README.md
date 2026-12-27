@@ -93,6 +93,7 @@ pnpm start               # Start the server
 pnpm test                # Run the API tests
 pnpm test:curl           # Check every endpoint with curl
 pnpm make-admin <email>  # Make a registered user an admin
+pnpm fill-fields         # Fill in new fields of existing articles
 pnpm placeholders add    # Add example users and articles
 pnpm placeholders remove # Remove them again
 ```
@@ -113,6 +114,21 @@ pnpm make-admin jane@example.com
 It uses the same `MONGO_URI` as the app, from the environment or `.env`. Check the database it prints to be sure you changed the right one. The new role applies immediately, without logging in again.
 
 If no user has that email, nothing is changed and the command exits with an error. It never creates users or changes passwords.
+
+### Updating Existing Articles
+
+Articles from before a field existed don't have it. After deploying a version with new fields, fill them in:
+
+```bash
+pnpm fill-fields          # Shows what would change, without changing anything
+pnpm fill-fields --write  # Makes the changes
+```
+
+It fills in:
+
+- `readingMinutes`, calculated from the text
+
+It uses the same `MONGO_URI` as the app and prints which database that is. It only fills in what is missing, so it can safely run again.
 
 ### Placeholder Content
 
@@ -293,7 +309,7 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
       "title": "Getting Started with Node.js",
       "slug": "getting-started-with-nodejs",
       "description": "A comprehensive guide to Node.js",
-      "markdown": "# Getting Started...",
+      "readingMinutes": 4,
       "tags": ["nodejs", "javascript", "tutorial"],
       "featured": false,
       "status": "approved",
@@ -319,6 +335,8 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
 }
 ```
 
+**Note:** No list includes `markdown`, the full text. Get a single article for that. `readingMinutes` is how long it takes to read, at 200 words per minute.
+
 **Note:** Public users only see approved articles. Admins can filter by status. The author's `email` is only included for admins, here and in the other article read endpoints below.
 
 ---
@@ -342,6 +360,7 @@ GET /api/articles/getting-started-with-nodejs
   "slug": "getting-started-with-nodejs",
   "description": "A comprehensive guide to Node.js",
   "markdown": "# Getting Started\n\nNode.js is...",
+  "readingMinutes": 4,
   "tags": ["nodejs", "javascript"],
   "featured": false,
   "status": "approved",
@@ -492,7 +511,7 @@ Authorization: Bearer <token>
 - Editing again updates the same waiting changes. Only fields that differ from the live article are kept, so sending a field's live value takes it out. If nothing is left to review, the response is `200` without `pendingChanges`. An edit form should therefore start from the waiting values.
 - `409` means the article changed during the edit. Nothing was saved, so load it again and retry.
 
-**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`
+**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`, `readingMinutes`
 
 ---
 
@@ -659,6 +678,7 @@ Authorization: Bearer <token>
 ```
 
 **Notes:**
+- The full text is left out, also from `pendingChanges.changes`. Get the article by ID to review it. If only the text changed, `changes` is `{}`.
 - `reviewType` is `new` for a new article and `changes` for changes to an approved one. For changes, the article's own fields are the current values and `pendingChanges.changes` has the proposed ones.
 - Send `revision` back when approving or rejecting, so the review only applies to the version you saw.
 - Sorted by submission date, newest first. Use `order=asc` for oldest first.

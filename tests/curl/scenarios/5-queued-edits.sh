@@ -31,6 +31,19 @@ call GET "/articles/admin/pending?limit=100" "$ADMIN"
 check "the queue shows current and proposed values" 200 \
   '.data[] | select(.slug == "live-article") | .reviewType == "changes" and .title == "Original title" and .pendingChanges.changes.title == "Secret title"'
 
+call PUT "/articles/$ARTICLE" "$AUTHOR" '{"markdown":"A waiting full text"}'
+for path in "/articles/admin/pending?limit=100" "/articles?limit=100"; do
+  call GET "$path" "$ADMIN"
+  check "$path leaves out the full text" 200 'tostring | test("markdown|full text") | not'
+done
+for path in "/articles/my/articles?limit=100" "/articles/user/$AUTHOR_ID?limit=100"; do
+  call GET "$path" "$AUTHOR"
+  check "$path leaves it out too" 200 'tostring | test("markdown|full text") | not'
+done
+call GET "/articles/by-id/$ARTICLE" "$ADMIN"
+check "an admin can open the article to review the whole text" 200 \
+  '.markdown == "# Some markdown content" and .pendingChanges.changes.markdown == "A waiting full text"'
+
 section "Approve waiting changes"
 get_revision
 call POST "/articles/$ARTICLE/approve" "$ADMIN"

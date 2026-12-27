@@ -11,6 +11,7 @@ import {
   getSortParams,
   parseList,
 } from "../utils/queryFilters.js";
+import { withReadingMinutes } from "../utils/readingTime.js";
 
 // Unapproved articles are only visible to their author and admins
 const canViewUnapproved = (user, authorId) =>
@@ -30,6 +31,10 @@ const changesReviewerFor = (user) => ({
   path: "pendingChanges.reviewedBy",
   select: reviewerFieldsFor(user),
 });
+
+// Lists leave out the full text, which is only sent with a single article
+const LIST_FIELDS = "-__v -markdown";
+const LIST_FIELDS_WITH_CHANGES = `${LIST_FIELDS} +pendingChanges -pendingChanges.changes.markdown`;
 
 // Get all articles with pagination
 export const getArticles = async (req, res, next) => {
@@ -85,7 +90,7 @@ export const getArticles = async (req, res, next) => {
         .skip(skip)
         .limit(limit)
         .populate("author", authorFieldsFor(req.user)) // Populate author details
-        .select("-__v"), // Exclude version key
+        .select(LIST_FIELDS),
       Article.countDocuments(query),
     ]);
 
@@ -137,7 +142,7 @@ export const getUserArticles = async (req, res, next) => {
         .limit(limit)
         .populate("author", authorFieldsFor(req.user)) // Populate author details
         .populate(changesReviewerFor(req.user))
-        .select(canViewAll ? "-__v +pendingChanges" : "-__v"),
+        .select(canViewAll ? LIST_FIELDS_WITH_CHANGES : LIST_FIELDS),
       Article.countDocuments(query),
     ]);
 
@@ -185,14 +190,16 @@ export const getArticleById = async (req, res, next) => {
 export const createArticle = async (req, res, next) => {
   const { title, slug, tags, description, markdown } = req.body;
 
-  const newArticle = new Article({
-    title,
-    slug,
-    tags,
-    description,
-    markdown,
-    author: req.user._id,
-  });
+  const newArticle = new Article(
+    withReadingMinutes({
+      title,
+      slug,
+      tags,
+      description,
+      markdown,
+      author: req.user._id,
+    }),
+  );
 
   try {
     const savedArticle = await newArticle.save();
@@ -268,6 +275,7 @@ export const updateArticle = async (req, res, next) => {
       "reviewedBy",
       "rejectionReason",
       "pendingChanges",
+      "readingMinutes",
     ];
 
     // Filter out protected fields from request body
@@ -304,7 +312,7 @@ export const updateArticle = async (req, res, next) => {
             ? { $in: ["draft", null] }
             : article.status,
       },
-      updateData,
+      withReadingMinutes(updateData),
       { returnDocument: "after", runValidators: true }, // return the updated doc
     )
       .populate("author", "name email role") // Populate author details
@@ -352,7 +360,7 @@ export const getMyArticles = async (req, res, next) => {
         .populate("author", "name email role")
         .populate("reviewedBy", reviewerFieldsFor(req.user))
         .populate(changesReviewerFor(req.user))
-        .select("-__v +pendingChanges"),
+        .select(LIST_FIELDS_WITH_CHANGES),
       Article.countDocuments(query),
     ]);
 
@@ -454,7 +462,14 @@ export const getPendingArticles = async (req, res, next) => {
         { $sort: { sortKey: order, _id: order } },
         { $skip: skip },
         { $limit: limit },
-        { $project: { sortKey: 0, __v: 0 } },
+        {
+          $project: {
+            sortKey: 0,
+            __v: 0,
+            markdown: 0,
+            "pendingChanges.changes.markdown": 0,
+          },
+        },
       ]),
       Article.countDocuments(query),
     ]);
@@ -541,7 +556,11 @@ const approveChanges = async (article, revision, reviewer) => {
   const { changes } = article.toObject().pendingChanges;
   try {
     return await reviewChanges(article, revision, {
-      $set: { ...changes, reviewedAt: new Date(), reviewedBy: reviewer._id },
+      $set: {
+        ...withReadingMinutes(changes),
+        reviewedAt: new Date(),
+        reviewedBy: reviewer._id,
+      },
       $unset: { pendingChanges: 1 },
     });
   } catch (err) {

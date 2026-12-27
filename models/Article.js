@@ -21,7 +21,8 @@ const pendingChangesSchema = new mongoose.Schema(
     reviewedAt: Date,
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
-  { _id: false },
+  // Changes to only the text are an empty object in lists, not a missing one
+  { _id: false, minimize: false },
 );
 
 const articleSchema = new mongoose.Schema(
@@ -56,6 +57,8 @@ const articleSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    // Calculated from the markdown whenever it changes
+    readingMinutes: Number,
     featured: {
       type: Boolean,
       default: false,

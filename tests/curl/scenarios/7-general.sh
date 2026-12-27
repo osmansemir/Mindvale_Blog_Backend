@@ -33,6 +33,13 @@ make_admin "a registered user becomes an admin" 0 "is now an admin" user@example
 call GET /users "$USER_TOKEN"
 check "and can use admin endpoints right away" 200
 
+section "Fill in fields of existing articles (pnpm fill-fields)"
+LAST="fill-fields"
+node scripts/fillFields.js >"$WORK/out" 2>&1
+STATUS=$?
+jq -Rs . "$WORK/out" >"$BODY"
+check "new articles already have every field" 0 'test("up to date")'
+
 section "Rate limits"
 login author@example.com # On the server without limits
 start_api limits-on      # The same database, with limits

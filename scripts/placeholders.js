@@ -8,6 +8,7 @@ import {
   createArticleSchema,
   updateArticleSchema,
 } from "../validators/articleValidators.js";
+import { withReadingMinutes } from "../utils/readingTime.js";
 
 // Reserved domain, so no real account can have it
 const EMAIL = /@placeholder\.example$/;
@@ -390,7 +391,7 @@ const buildArticle = (item, users, reviewer) => {
   const reviewedAt = isReviewed ? daysAgo(age) : null;
 
   return {
-    ...createArticleSchema.parse(fields),
+    ...withReadingMinutes(createArticleSchema.parse(fields)),
     author: users[author]._id,
     status,
     submittedAt,

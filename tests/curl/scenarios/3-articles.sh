@@ -40,6 +40,9 @@ article too-long | jq -c --rawfile m <(repeat a 100001) '.markdown = $m' >"$WORK
 call POST /articles "$AUTHOR" "" -H "Content-Type: application/json" --data-binary "@$WORK/long.json"
 check "markdown of 100,001 characters is too long" 400 '.errors[0].field == "markdown"'
 
+call POST /articles "$ADMIN" "$(article long-read "{\"markdown\":\"$(repeat 'word ' 201)\",\"readingMinutes\":50}")"
+check "the reading time is calculated from the text" 201 '.readingMinutes == 2'
+
 section "Edit drafts"
 call PUT "/articles/$DRAFT" "$AUTHOR" '{"title":"Edited title"}'
 check "an author can edit their draft directly" 200 '.title == "Edited title" and .status == "draft"'

@@ -50,7 +50,7 @@ An author's edit does not go live. It waits for an admin while the original stay
 **Author screen**
 
 1. `PUT /articles/:id` answers `202`. The body is the **live** article plus `pendingChanges`. Show "waiting for review" and do not present the edit as published.
-2. Fill the edit form with `{ ...article, ...article.pendingChanges?.changes }`. Starting from the live values would take the waiting ones out again.
+2. Open the article with `GET /articles/by-id/:id` and fill the edit form with `{ ...article, ...article.pendingChanges?.changes }`. Lists don't have the full text. Starting from the live values would take the waiting ones out again.
 3. `200` without `pendingChanges` means nothing differs from the live version, so nothing is waiting.
 4. `pendingChanges.status` is `pending` or `rejected`. If rejected, show `pendingChanges.rejectionReason`. Editing again resubmits it.
 5. While it is `pending`, `DELETE /articles/:id/pending-changes` withdraws it.
@@ -61,19 +61,22 @@ An admin's edit answers `200` and is live immediately.
 **Admin screen**
 
 1. `GET /articles/admin/pending` lists everything to review, newest first. Use `order=asc` for oldest first.
-2. `reviewType` is `new` or `changes`. For `changes`, compare the article's own fields (current) with `pendingChanges.changes` (proposed). Only changed fields are in there.
-3. Keep the `revision` of the item on screen and send it with the decision:
+2. The list leaves out the full text. Open an item with `GET /articles/by-id/:id` to review everything, **after** loading the list, so its `revision` is never newer than the text on screen.
+3. `reviewType` is `new` or `changes`. For `changes`, compare the article's own fields (current) with `pendingChanges.changes` (proposed). Only changed fields are in there. In the list, `changes` is `{}` if only the text changed.
+4. Keep the `revision` of the item on screen and send it with the decision:
    - `POST /articles/:id/approve` with `{ "revision": "..." }`
    - `POST /articles/:id/reject` with `{ "revision": "...", "reason": "10 to 500 characters" }`
-4. `revision` is required for `changes`. For `new` it is optional, but **always send it**: without it, an admin can approve an edit they have not seen.
-5. `409` means the author edited it, someone else reviewed it, or the new slug is taken. Show the message and reload the item.
+5. `revision` is required for `changes`. For `new` it is optional, but **always send it**: without it, an admin can approve an edit they have not seen.
+6. `409` means the author edited it, someone else reviewed it, or the new slug is taken. Show the message and reload the item.
 
 ## Lists
 
 - Paginated lists return `{ data, pagination }`. `limit` is at most 100. `/articles/slugs`, `/articles/tags` and `/users` return plain arrays.
+- No list has `markdown`, the full text. Get a single article for that.
+- `readingMinutes` is how long an article takes to read. The API calculates it from the live text.
 - An unknown `sortBy` is not an error. It uses the default order.
 - `email` of an author is only included for admins, and on responses to an author's own articles in the author endpoints. Do not rely on it elsewhere.
-- `markdown` is returned as it was written. Sanitize the HTML you render from it.
+- `markdown` of a single article is returned as it was written. Sanitize the HTML you render from it.
 
 ## Errors
 

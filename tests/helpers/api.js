@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { after, afterEach, before } from "node:test";
 import { MongoMemoryServer } from "mongodb-memory-server-core";
 import mongoose from "mongoose";
@@ -75,6 +76,13 @@ export const request = async (
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: response.status, body: await response.json() };
+};
+
+/** Read a path that must succeed, and return its body */
+export const get = async (path, user) => {
+  const { status, body } = await request("GET", path, { token: user?.token });
+  assert.equal(status, 200, JSON.stringify(body));
+  return body;
 };
 
 /**

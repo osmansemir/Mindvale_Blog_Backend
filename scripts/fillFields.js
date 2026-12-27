@@ -3,13 +3,14 @@ import { parseArgs } from "node:util";
 import mongoose from "mongoose";
 import connectDB from "../config/db.js";
 import Article from "../models/Article.js";
+import { DEFAULT_LANGUAGE } from "../utils/language.js";
 import { getReadingMinutes } from "../utils/readingTime.js";
 import { languageSchema } from "../validators/articleValidators.js";
 
 const USAGE = `Usage: pnpm fill-fields [--language CODE=SLUG,SLUG...]... [--write]
 
 Fills in fields that articles from before those fields existed don't have.
-Articles become English ("en"), except those named with --language.
+Articles become English ("${DEFAULT_LANGUAGE}"), except those named with --language.
 Shows what it would change, and only changes it with --write.`;
 
 /**
@@ -55,7 +56,8 @@ const readOptions = () => {
 /** The fields to change on an article, with their new values */
 const getNewFields = (article, languages) => {
   // Naming an article also corrects a language it already has
-  const language = languages.get(article.slug) ?? article.language ?? "en";
+  const language =
+    languages.get(article.slug) ?? article.language ?? DEFAULT_LANGUAGE;
   return {
     ...(article.readingMinutes == null && {
       readingMinutes: getReadingMinutes(article.markdown),

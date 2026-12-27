@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { DEFAULT_LANGUAGE } from "../utils/language.js";
 
 // An author's edits to an approved article, waiting for review or rejected
 const pendingChangesSchema = new mongoose.Schema(
@@ -60,7 +61,7 @@ const articleSchema = new mongoose.Schema(
     },
     language: {
       type: String,
-      default: "en",
+      default: DEFAULT_LANGUAGE,
     },
     // Calculated from the markdown whenever it changes
     readingMinutes: Number,

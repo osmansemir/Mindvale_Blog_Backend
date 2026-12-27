@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
-import { request, signIn, useApi } from "./helpers/api.js";
+import { get, request, signIn, useApi } from "./helpers/api.js";
 import {
   approve,
   createDraft,
@@ -31,12 +31,6 @@ beforeEach(async () => {
     tags: ["original"],
   });
 });
-
-const get = async (path, user) => {
-  const { status, body } = await request("GET", path, { token: user?.token });
-  assert.equal(status, 200, JSON.stringify(body));
-  return body;
-};
 
 const read = (user) => get(`/articles/by-id/${article._id}`, user);
 

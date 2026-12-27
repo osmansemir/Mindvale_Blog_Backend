@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_LANGUAGE } from "../utils/language.js";
 import { requiredString } from "./requiredString.js";
 
 const LANGUAGE_MESSAGE = 'Language must be two lowercase letters, such as "en"';
@@ -53,7 +54,7 @@ export const createArticleSchema = z.object({
     .optional()
     .default([]),
 
-  language: languageSchema.optional().default("en"),
+  language: languageSchema.optional().default(DEFAULT_LANGUAGE),
 
   featured: z.boolean().optional().default(false),
 });

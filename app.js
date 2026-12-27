@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import publicArticleRoutes from "./routes/publicArticleRoutes.js";
 import articleRoutes from "./routes/articleRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
@@ -60,7 +61,10 @@ if (process.env.NODE_ENV === "development") app.use(morganMiddleware);
 app.use(express.json({ limit: "10mb" })); // Parse incoming JSON with size limit
 app.use(express.urlencoded({ extended: true, limit: "10mb" })); // Parse URL-encoded data
 
-// General API rate limiting (applies to all routes)
+// Public reading has its own rate limit, so it is mounted before the general one
+app.use("/api/articles", publicArticleRoutes);
+
+// General API rate limiting (applies to all other routes)
 app.use("/api/", apiLimiter);
 
 // Mount the routes

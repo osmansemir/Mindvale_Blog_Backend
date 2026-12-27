@@ -952,9 +952,10 @@ The author and admins can edit and delete in every status.
 | Register and login, together | 5 requests | 15 minutes |
 | Article Creation | 10 requests | 1 hour |
 | Role changes and user deletion, together | 3 requests | 1 hour |
-| All requests | 100 requests | 15 minutes |
+| Reading articles, slugs and tags | 1,000 requests | 15 minutes |
+| All other requests, together | 100 requests | 15 minutes |
 
-Limits are per IP address. Failed requests count too, including an article that does not pass validation.
+Limits are per IP address. Reading covers the lists of all articles and of one user's, single articles, slugs and tags, with or without a token. It doesn't count towards the 100 other requests. My articles and the review queue do. Failed requests count too, including an article that does not pass validation.
 
 ---
 

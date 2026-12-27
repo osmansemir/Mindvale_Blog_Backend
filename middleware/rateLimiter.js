@@ -49,6 +49,24 @@ export const createArticleLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for reading public content
+ * Higher, because the server of the website reads for all its visitors
+ */
+export const publicReadLimiter = rateLimit({
+  keyGenerator: getClientKey,
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 1000, // Limit each IP to 1,000 requests per 15 minutes
+  message: {
+    success: false,
+    statusCode: 429,
+    message: "Too many requests. Please try again after 15 minutes.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => process.env.NODE_ENV === "test",
+});
+
+/**
  * General API rate limiter
  * Prevents API abuse
  */

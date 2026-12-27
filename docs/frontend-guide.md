@@ -82,6 +82,18 @@ An admin's edit answers `200` and is live immediately.
 - `email` of an author is only included for admins, and on responses to an author's own articles in the author endpoints. Do not rely on it elsewhere.
 - `markdown` of a single article is returned as it was written. Sanitize the HTML you render from it.
 
+## Request limits
+
+| Requests | Limit per IP address |
+|---|---|
+| Reading: `GET` on `/articles`, `/articles/slugs`, `/articles/tags`, `/articles/user/:id`, `/articles/by-id/:id` and `/articles/:slug` | 1,000 per 15 minutes |
+| Register and login, together | 5 per 15 minutes |
+| Creating articles | 10 per hour |
+| Role changes and deleting users, together | 3 per hour |
+| Everything except reading, together | 100 per 15 minutes |
+
+Reading has a limit of its own. A server that renders pages reads for all visitors from one address, so cache what it can reuse. Every limit answers with a `429` in the usual error format.
+
 ## Errors
 
 Errors have a `message` that can be shown to the user. If `errors` is present, it lists `{ field, message }` for each invalid field. List items are named like `tags.0`.

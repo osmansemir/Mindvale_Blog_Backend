@@ -703,6 +703,7 @@ This is expected! You've hit the rate limit:
 |--------------|--------|--------------|
 | Auth (login/register) | 15 min | 5 |
 | Create Article | 1 hour | 10 |
+| Reading articles, slugs and tags | 15 min | 1,000 |
 | General API | 15 min | 100 |
 | Sensitive Operations | 1 hour | 3 |
 

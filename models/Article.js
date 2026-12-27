@@ -10,6 +10,7 @@ const pendingChangesSchema = new mongoose.Schema(
       tags: { type: [String], default: undefined },
       description: String,
       markdown: String,
+      language: String,
       featured: Boolean,
     },
     // Replaced on every edit, so a review can name the version it is about
@@ -56,6 +57,10 @@ const articleSchema = new mongoose.Schema(
     markdown: {
       type: String,
       required: true,
+    },
+    language: {
+      type: String,
+      default: "en",
     },
     // Calculated from the markdown whenever it changes
     readingMinutes: Number,

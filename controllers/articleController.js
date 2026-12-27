@@ -50,6 +50,11 @@ export const getArticles = async (req, res, next) => {
     // Tags filter
     if (req.query.tags) query.tags = { $in: parseList(req.query.tags) };
 
+    // Language filter
+    if (req.query.language) {
+      query.language = { $in: parseList(req.query.language) };
+    }
+
     // Search filter (title or description)
     if (req.query.search) {
       const searchFilter = createSearchFilter(req.query.search);
@@ -194,7 +199,7 @@ export const getArticleById = async (req, res, next) => {
 
 // Create a new article
 export const createArticle = async (req, res, next) => {
-  const { title, slug, tags, description, markdown } = req.body;
+  const { title, slug, tags, description, markdown, language } = req.body;
 
   const newArticle = new Article(
     withReadingMinutes({
@@ -203,6 +208,7 @@ export const createArticle = async (req, res, next) => {
       tags,
       description,
       markdown,
+      language,
       author: req.user._id,
     }),
   );

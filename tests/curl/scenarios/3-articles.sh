@@ -2,7 +2,7 @@
 section "Create articles"
 call POST /articles "$AUTHOR" "$(article first-article '{"tags":["node","api"]}')"
 check "an author's article starts as a draft" 201 \
-  '.status == "draft" and .author._id == $id and .tags == ["node","api"]' --arg id "$AUTHOR_ID"
+  '.status == "draft" and .author._id == $id and .tags == ["node","api"] and .language == "en"' --arg id "$AUTHOR_ID"
 DRAFT=$(value ._id)
 call POST /articles "$ADMIN" "$(article by-an-admin)"
 check "an admin can create one too" 201 '.status == "draft"'
@@ -35,6 +35,8 @@ refused "tags must be a list" tags '{"tags":"node"}'
 refused "a tag cannot be empty" tags '{"tags":[""]}'
 refused "a tag of 31 characters is too long" tags "{\"tags\":[\"$(repeat a 31)\"]}"
 refused "11 tags are too many" tags '{"tags":["1","2","3","4","5","6","7","8","9","10","11"]}'
+refused "a language must be a two-letter code" language '{"language":"english"}'
+refused "a language must be lowercase" language '{"language":"DE"}'
 refused "featured must be true or false" featured '{"featured":"yes"}'
 article too-long | jq -c --rawfile m <(repeat a 100001) '.markdown = $m' >"$WORK/long.json"
 call POST /articles "$AUTHOR" "" -H "Content-Type: application/json" --data-binary "@$WORK/long.json"
@@ -42,6 +44,9 @@ check "markdown of 100,001 characters is too long" 400 '.errors[0].field == "mar
 
 call POST /articles "$ADMIN" "$(article long-read "{\"markdown\":\"$(repeat 'word ' 201)\",\"readingMinutes\":50}")"
 check "the reading time is calculated from the text" 201 '.readingMinutes == 2'
+
+call POST /articles "$AUTHOR" "$(article in-german '{"language":"de"}')"
+check "the author can choose the language" 201 '.language == "de"'
 
 section "Edit drafts"
 call PUT "/articles/$DRAFT" "$AUTHOR" '{"title":"Edited title"}'

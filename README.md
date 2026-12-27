@@ -128,8 +128,15 @@ It fills in:
 
 - `readingMinutes`, calculated from the text
 - `publishedAt` of approved articles: the date of their review, or of their creation if there is none
+- `language`: `en`, unless you name the articles in another language:
 
-It uses the same `MONGO_URI` as the app and prints which database that is. It only fills in what is missing, so it can safely run again.
+```bash
+pnpm fill-fields --language de=first-slug,second-slug --language tr=third-slug
+```
+
+Check the languages before adding `--write`. Naming an article also changes a language it already has.
+
+It uses the same `MONGO_URI` as the app and prints which database that is. Apart from languages you name, it only fills in what is missing. It can safely run again.
 
 ### Placeholder Content
 
@@ -272,6 +279,7 @@ GET /api/articles
 - `limit` - Items per page (default: 10, max: 100)
 - `search` - Search in title and description
 - `tags` - Filter by tags (comma-separated)
+- `language` - Filter by language (comma-separated), such as `en,de`
 - `featured` - Filter featured articles (true/false)
 - `author` - Filter by author ID
 - `startDate` - Filter by publish date (YYYY-MM-DD)
@@ -310,6 +318,7 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
       "title": "Getting Started with Node.js",
       "slug": "getting-started-with-nodejs",
       "description": "A comprehensive guide to Node.js",
+      "language": "en",
       "readingMinutes": 4,
       "tags": ["nodejs", "javascript", "tutorial"],
       "featured": false,
@@ -364,6 +373,7 @@ GET /api/articles/getting-started-with-nodejs
   "slug": "getting-started-with-nodejs",
   "description": "A comprehensive guide to Node.js",
   "markdown": "# Getting Started\n\nNode.js is...",
+  "language": "en",
   "readingMinutes": 4,
   "tags": ["nodejs", "javascript"],
   "featured": false,
@@ -448,7 +458,8 @@ Authorization: Bearer <token>
   "slug": "my-new-article",
   "description": "Article description here",
   "markdown": "# Article Content\n\nYour markdown content...",
-  "tags": ["nodejs", "javascript"]
+  "tags": ["nodejs", "javascript"],
+  "language": "en"  // Optional: two lowercase letters (default: "en")
 }
 ```
 

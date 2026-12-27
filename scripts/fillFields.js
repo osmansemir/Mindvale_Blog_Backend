@@ -4,37 +4,77 @@ import mongoose from "mongoose";
 import connectDB from "../config/db.js";
 import Article from "../models/Article.js";
 import { getReadingMinutes } from "../utils/readingTime.js";
+import { languageSchema } from "../validators/articleValidators.js";
 
-const USAGE = `Usage: pnpm fill-fields [--write]
+const USAGE = `Usage: pnpm fill-fields [--language CODE=SLUG,SLUG...]... [--write]
 
 Fills in fields that articles from before those fields existed don't have.
+Articles become English ("en"), except those named with --language.
 Shows what it would change, and only changes it with --write.`;
+
+/**
+ * Read the languages given for articles
+ * @param {string[]} values - Each like "de=first-slug,second-slug"
+ * @returns {Map<string, string>} Language by slug
+ */
+const parseLanguages = (values) => {
+  const languages = new Map();
+  for (const value of values) {
+    const [code, slugs, ...rest] = value.split("=");
+    if (!slugs || rest.length > 0) {
+      throw new Error(`"${value}" does not name a language and its articles.`);
+    }
+    const { success, error } = languageSchema.safeParse(code);
+    if (!success) throw new Error(error.issues[0].message);
+
+    for (const slug of slugs.split(",")) {
+      if (languages.has(slug)) {
+        throw new Error(`"${slug}" is named with more than one language.`);
+      }
+      languages.set(slug, code);
+    }
+  }
+  return languages;
+};
 
 const readOptions = () => {
   try {
-    return parseArgs({ options: { write: { type: "boolean" } } }).values;
+    const { values } = parseArgs({
+      options: {
+        write: { type: "boolean" },
+        language: { type: "string", multiple: true, default: [] },
+      },
+    });
+    return { write: values.write, languages: parseLanguages(values.language) };
   } catch (error) {
     console.error(`${error.message}\n\n${USAGE}`);
     process.exit(1);
   }
 };
 
-/** The fields to fill in on an article, with their new values */
-const getMissingFields = (article) => ({
-  ...(article.readingMinutes == null && {
-    readingMinutes: getReadingMinutes(article.markdown),
-  }),
-  ...(article.status === "approved" &&
-    article.publishedAt == null && {
-      publishedAt: article.reviewedAt ?? article.createdAt,
+/** The fields to change on an article, with their new values */
+const getNewFields = (article, languages) => {
+  // Naming an article also corrects a language it already has
+  const language = languages.get(article.slug) ?? article.language ?? "en";
+  return {
+    ...(article.readingMinutes == null && {
+      readingMinutes: getReadingMinutes(article.markdown),
     }),
-});
+    ...(article.status === "approved" &&
+      article.publishedAt == null && {
+        publishedAt: article.reviewedAt ?? article.createdAt,
+      }),
+    ...(language !== article.language && { language }),
+  };
+};
 
-const findUpdates = async () => {
+const findUpdates = async (languages) => {
+  const unknownSlugs = new Set(languages.keys());
   const updates = [];
   // Lean, because models add defaults that hide which fields are missing
   for await (const article of Article.find().sort({ _id: 1 }).lean()) {
-    const fields = getMissingFields(article);
+    const fields = getNewFields(article, languages);
+    unknownSlugs.delete(article.slug);
     const names = Object.keys(fields);
     if (names.length === 0) continue;
     updates.push({
@@ -46,15 +86,22 @@ const findUpdates = async () => {
       ),
     });
   }
+  if (unknownSlugs.size > 0) {
+    throw new Error(
+      `No article has the slug ${[...unknownSlugs].join(", ")}. Nothing was changed.`,
+    );
+  }
   return updates;
 };
 
 const formatValue = (value) =>
   value instanceof Date ? value.toISOString() : value;
 
-const describeUpdate = ({ slug, fields }) => {
+const describeUpdate = ({ slug, fields, previous }) => {
   const values = Object.entries(fields).map(
-    ([name, value]) => `${name} ${formatValue(value)}`,
+    ([name, value]) =>
+      `${name} ${formatValue(value)}` +
+      (previous[name] === null ? "" : ` (was ${formatValue(previous[name])})`),
   );
   return `  ${slug}: ${values.join(", ")}`;
 };
@@ -72,8 +119,8 @@ const writeUpdates = (updates) =>
     })),
   );
 
-const fillFields = async ({ write }) => {
-  const updates = await findUpdates();
+const fillFields = async ({ write, languages }) => {
+  const updates = await findUpdates(languages);
   if (updates.length === 0) {
     console.log("Every article is up to date. Nothing was changed.");
     return;

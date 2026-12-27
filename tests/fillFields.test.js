@@ -32,7 +32,7 @@ const read = async ({ _id }) => {
 const makeOld = ({ _id }, dates = {}) =>
   mongoose.connection.collection("articles").updateOne(
     { _id: new mongoose.Types.ObjectId(_id) },
-    { $unset: { readingMinutes: 1, publishedAt: 1 }, $set: dates },
+    { $unset: { readingMinutes: 1, publishedAt: 1, language: 1 }, $set: dates },
   );
 
 test("missing reading times are shown first and only written when told to", async () => {
@@ -84,6 +84,66 @@ test("only approved articles get a publish date, from their review or creation",
   assert.equal(await dateOf(notReviewed), createdAt.toISOString());
   assert.equal(await dateOf(published), published.publishedAt);
   assert.equal(await dateOf(draft), null);
+});
+
+test("existing articles become English, except those named with another language", async () => {
+  const [english, german, austrian, turkish] = [
+    await publish(author, admin),
+    await publish(author, admin),
+    await createDraft(author),
+    await publish(author, admin, { language: "tr" }),
+  ];
+  for (const article of [english, german, austrian]) await makeOld(article);
+
+  const args = ["--language", `de=${german.slug},${austrian.slug}`];
+  const preview = await fillFields(...args);
+  assert.match(preview, new RegExp(`${english.slug}: .*language en`));
+  assert.match(preview, new RegExp(`${german.slug}: .*language de`));
+  await fillFields(...args, "--write");
+  assert.match(await fillFields(...args, "--write"), /up to date/);
+  assert.match(await fillFields("--write"), /up to date/);
+
+  const languages = await Promise.all(
+    [english, german, austrian, turkish].map(read),
+  );
+  assert.deepEqual(
+    languages.map(({ language }) => language),
+    ["en", "de", "de", "tr"],
+  );
+});
+
+test("naming an article also corrects a language it already has", async () => {
+  const article = await publish(author, admin);
+  const args = ["--language", `de=${article.slug}`];
+
+  assert.match(
+    await fillFields(...args),
+    new RegExp(`${article.slug}: language de \\(was en\\)`),
+  );
+  await fillFields(...args, "--write");
+  assert.equal((await read(article)).language, "de");
+});
+
+test("a mistake in the languages changes nothing", async () => {
+  const article = await publish(author, admin);
+  await makeOld(article);
+
+  for (const [languages, message] of [
+    [[`german=${article.slug}`], /two lowercase letters/],
+    [[article.slug], /Usage: pnpm fill-fields/],
+    [["de="], /Usage: pnpm fill-fields/],
+    [[`de=${article.slug},no-such-article`], /No article .*no-such-article/],
+    [[`de=${article.slug}`, `tr=${article.slug}`], /more than one language/],
+  ]) {
+    const args = languages.flatMap((value) => ["--language", value]);
+    const { exitCode, output } = await runScript("fill-fields", [
+      "--write",
+      ...args,
+    ]);
+    assert.equal(exitCode, 1, output);
+    assert.match(output, message);
+  }
+  assert.match(await fillFields(), /1 articles would be updated/);
 });
 
 test("unknown options are refused", async () => {

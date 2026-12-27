@@ -2,8 +2,8 @@
 section "Lists: filters"
 # Otto's articles have words and tags that no other article uses
 published "$OTHER" list-a '{"title":"Apple C++ (part 1)","tags":["fruit","c++"]}'
-published "$OTHER" list-b '{"title":"Banana guide","tags":["fruit"]}'
-published "$OTHER" list-c '{"title":"Carrot guide","tags":["food & drink"],"description":"Nothing like an apple"}'
+published "$OTHER" list-b '{"title":"Banana guide","language":"de","tags":["fruit"]}'
+published "$OTHER" list-c '{"title":"Carrot guide","language":"tr","tags":["food & drink"],"description":"Nothing like an apple"}'
 call PUT "/articles/$ARTICLE" "$ADMIN" '{"featured":true}'
 MINE="author=$OTHER_ID"
 
@@ -19,8 +19,10 @@ list "one tag" "tags=fruit" '["list-a","list-b"]'
 list "any of several tags" "" '["list-a","list-b","list-c"]' --data-urlencode "tags=fruit,food & drink"
 list "repeated tags" "" '["list-a","list-c"]' --data-urlencode "tags=c++" --data-urlencode "tags=food & drink"
 list "an unknown tag" "tags=missing" '[]'
+list "one language" "language=de" '["list-b"]'
+list "any of several languages" "language=en,de" '["list-a","list-b"]'
 list "featured only" "featured=true" '["list-c"]'
-list "filters combine" "tags=fruit&search=banana" '["list-b"]'
+list "filters combine" "tags=fruit&search=banana&language=en,de" '["list-b"]'
 list "a date range around today" "startDate=2000-01-01&endDate=2999-01-01" '["list-a","list-b","list-c"]'
 list "a date range in the past" "endDate=2000-01-01" '[]'
 list "a date range in the future" "startDate=2999-01-01" '[]'

@@ -40,6 +40,7 @@ Always send the token when there is one. The same read endpoints then include wh
 `draft` → submit → `pending` → approve → `approved`, or reject → `rejected` → edit → submit again.
 
 - `featured` is ignored when creating an article. Set it with an edit.
+- `language` is a two-letter lowercase code, such as `en` or `de`. Without it, a new article is `en`. Use it for the `lang` attribute of the page.
 - A slug that is already used is a `400` with the message `Duplicate value for field: slug`.
 - `rejectionReason` says why an article was rejected.
 
@@ -76,6 +77,7 @@ An admin's edit answers `200` and is live immediately.
 - `readingMinutes` is how long an article takes to read. The API calculates it from the live text.
 - Show `publishedAt` as the date of an article, not `createdAt`, which is when its draft was started. It never changes after the first approval and is `null` before.
 - Public lists start with the most recently published, and `startDate` and `endDate` use that date. My articles, and a user's articles when read by that user or an admin, start with the newest `createdAt`.
+- `GET /articles?language=en,de` only returns articles in those languages. It combines with the other filters.
 - An unknown `sortBy` is not an error. It uses the default order.
 - `email` of an author is only included for admins, and on responses to an author's own articles in the author endpoints. Do not rely on it elsewhere.
 - `markdown` of a single article is returned as it was written. Sanitize the HTML you render from it.

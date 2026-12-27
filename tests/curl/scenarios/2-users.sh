@@ -58,3 +58,26 @@ call DELETE "/users/$ROLE_ID" "$ADMIN"
 check "deleting them again is not found" 404
 call DELETE /users/not-an-id "$ADMIN"
 check "deleting with an invalid ID is refused" 400
+
+section "Articles of deleted users"
+register "Dora Deleted" deleted@example.com author
+login deleted@example.com
+DELETED=$TOKEN DELETED_ID=$ID
+draft "$DELETED" deleted-draft
+DELETED_DRAFT=$ARTICLE
+published "$DELETED" by-a-former-author '{"title":"Live title"}'
+call PUT "/articles/$ARTICLE" "$DELETED" '{"title":"Waiting title"}'
+call DELETE "/users/$DELETED_ID" "$ADMIN"
+check "an admin can delete an author" 200
+call GET /articles/by-a-former-author
+check "their published article stays, under a former author" 200 '.title == "Live title" and .author == {name:"Former author"}'
+call GET "/articles?limit=100"
+check "also in lists" 200 '.data[] | select(.slug == "by-a-former-author") | .author == {name:"Former author"}'
+call GET "/articles/by-id/$DELETED_DRAFT" "$ADMIN"
+check "their draft is deleted" 404
+call GET "/articles/by-id/$ARTICLE" "$ADMIN"
+check "so are their waiting changes" 200 'has("pendingChanges") | not'
+call PUT "/articles/$ARTICLE" "$ADMIN" '{"title":"By an admin"}'
+check "an admin can still edit the article" 200 '.title == "By an admin" and .author == {name:"Former author"}'
+call DELETE "/articles/$ARTICLE" "$ADMIN"
+check "and delete it" 200

@@ -33,6 +33,13 @@ make_admin "a registered user becomes an admin" 0 "is now an admin" user@example
 call GET /users "$USER_TOKEN"
 check "and can use admin endpoints right away" 200
 
+section "Fill in fields of existing articles (pnpm fill-fields)"
+LAST="fill-fields"
+node scripts/fillFields.js >"$WORK/out" 2>&1
+STATUS=$?
+jq -Rs . "$WORK/out" >"$BODY"
+check "new articles already have every field" 0 'test("up to date")'
+
 section "Rate limits"
 login author@example.com # On the server without limits
 start_api limits-on      # The same database, with limits
@@ -52,10 +59,17 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do call POST /articles "$AUTHOR" '{}'; done
 check "the 10th new article is still answered" 400
 call POST /articles "$AUTHOR" '{}'
 check "the 11th is refused" 429
-for ((request = 24; request <= 100; request++)); do call GET /articles/slugs; done
+for ((request = 24; request <= 100; request++)); do call GET /auth/me "$AUTHOR"; done
 check "the 100th request is still answered" 200
-call GET /articles/slugs
+call GET /auth/me "$AUTHOR"
 check "the 101st is refused" 429
+call GET /articles/slugs
+check "reading articles still works" 200
+curl -s -o /dev/null "$API/articles/slugs?request=[2-999]" # One curl for all of them
+call GET /articles
+check "up to the 1,000th time" 200
+call GET /articles
+check "the 1,001st is refused" 429 '.success == false and .statusCode == 429 and (.message | test("15 minutes"))'
 
 start_api limits-on true # As on Render, where Cloudflare sets the address
 for attempt in 1 2 3 4 5 6; do call POST /auth/login "" '{}' -H "CF-Connecting-IP: 203.0.113.1"; done

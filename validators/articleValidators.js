@@ -1,5 +1,13 @@
 import { z } from "zod";
+import { DEFAULT_LANGUAGE } from "../utils/language.js";
 import { requiredString } from "./requiredString.js";
+
+const LANGUAGE_MESSAGE = 'Language must be two lowercase letters, such as "en"';
+
+/** Two-letter language code */
+export const languageSchema = z
+  .string(LANGUAGE_MESSAGE)
+  .regex(/^[a-z]{2}$/, LANGUAGE_MESSAGE);
 
 /**
  * Validation schema for creating an article
@@ -45,6 +53,8 @@ export const createArticleSchema = z.object({
     .max(10, "Cannot have more than 10 tags")
     .optional()
     .default([]),
+
+  language: languageSchema.optional().default(DEFAULT_LANGUAGE),
 
   featured: z.boolean().optional().default(false),
 });
@@ -96,6 +106,8 @@ export const updateArticleSchema = z
       )
       .max(10, "Cannot have more than 10 tags")
       .optional(),
+
+    language: languageSchema.optional(),
 
     featured: z.boolean().optional(),
   })

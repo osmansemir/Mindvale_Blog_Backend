@@ -93,6 +93,7 @@ pnpm start               # Start the server
 pnpm test                # Run the API tests
 pnpm test:curl           # Check every endpoint with curl
 pnpm make-admin <email>  # Make a registered user an admin
+pnpm fill-fields         # Fill in new fields of existing articles
 pnpm placeholders add    # Add example users and articles
 pnpm placeholders remove # Remove them again
 ```
@@ -113,6 +114,31 @@ pnpm make-admin jane@example.com
 It uses the same `MONGO_URI` as the app, from the environment or `.env`. Check the database it prints to be sure you changed the right one. The new role applies immediately, without logging in again.
 
 If no user has that email, nothing is changed and the command exits with an error. It never creates users or changes passwords.
+
+### Updating Existing Articles
+
+Articles from before a field existed don't have it. After deploying a version with new fields, fill them in:
+
+```bash
+pnpm fill-fields          # Shows what would change, without changing anything
+pnpm fill-fields --write  # Makes the changes
+```
+
+It fills in:
+
+- `readingMinutes`, calculated from the text
+- `publishedAt` of approved articles: the date of their review, or of their creation if there is none
+- `language`: `en`, unless you name the articles in another language:
+
+```bash
+pnpm fill-fields --language de=first-slug,second-slug --language tr=third-slug
+```
+
+Check the languages before adding `--write`. Naming an article also changes a language it already has.
+
+Run it right after deploying. Until then, older articles are missing when a list is filtered by language or date, and come last in public lists.
+
+It uses the same `MONGO_URI` as the app and prints which database that is. Apart from languages you name, it only fills in what is missing. It can safely run again.
 
 ### Placeholder Content
 
@@ -255,13 +281,14 @@ GET /api/articles
 - `limit` - Items per page (default: 10, max: 100)
 - `search` - Search in title and description
 - `tags` - Filter by tags (comma-separated)
+- `language` - Filter by language (comma-separated), such as `en,de`
 - `featured` - Filter featured articles (true/false)
 - `author` - Filter by author ID
-- `startDate` - Filter by creation date (YYYY-MM-DD)
-- `endDate` - Filter by creation date (YYYY-MM-DD)
-- `sortBy` - Sort field (default: createdAt): title, slug, description, featured, status, author, createdAt, updatedAt, submittedAt or reviewedAt. Any other value uses the default
+- `startDate` - Filter by publish date (YYYY-MM-DD)
+- `endDate` - Filter by publish date (YYYY-MM-DD)
+- `sortBy` - Sort field (default: publishedAt): title, slug, description, featured, status, author, createdAt, updatedAt, submittedAt, reviewedAt or publishedAt. Any other value uses the default
 - `order` - Sort order: asc/desc (default: desc)
-- `status` - Filter by status (admin only)
+- `status` - Filter by status (admin only). For articles that aren't approved, the date filters and the default order use `createdAt`
 
 **Examples:**
 ```bash
@@ -281,7 +308,7 @@ GET /api/articles?featured=true
 GET /api/articles?startDate=2025-01-01&endDate=2025-12-31
 
 # Combined filters
-GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sortBy=createdAt&order=desc
+GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sortBy=publishedAt&order=desc
 ```
 
 **Response (200):**
@@ -293,7 +320,8 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
       "title": "Getting Started with Node.js",
       "slug": "getting-started-with-nodejs",
       "description": "A comprehensive guide to Node.js",
-      "markdown": "# Getting Started...",
+      "language": "en",
+      "readingMinutes": 4,
       "tags": ["nodejs", "javascript", "tutorial"],
       "featured": false,
       "status": "approved",
@@ -302,8 +330,9 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
         "name": "John Doe",
         "role": "author"
       },
+      "publishedAt": "2025-10-19T09:00:00.000Z",
       "createdAt": "2025-10-18T10:00:00.000Z",
-      "updatedAt": "2025-10-18T10:00:00.000Z"
+      "updatedAt": "2025-10-19T09:00:00.000Z"
     }
   ],
   "pagination": {
@@ -318,6 +347,12 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
   }
 }
 ```
+
+**Note:** No list includes `markdown`, the full text. Get a single article for that. `readingMinutes` is how long it takes to read, at 200 words per minute.
+
+**Note:** `publishedAt` is when the article was first approved. Later edits don't change it, and it is `null` for articles that were never approved.
+
+**Note:** `author` is never `null`. If the account was deleted, it is `{ "name": "Former author" }`, without an `_id`.
 
 **Note:** Public users only see approved articles. Admins can filter by status. The author's `email` is only included for admins, here and in the other article read endpoints below.
 
@@ -342,6 +377,8 @@ GET /api/articles/getting-started-with-nodejs
   "slug": "getting-started-with-nodejs",
   "description": "A comprehensive guide to Node.js",
   "markdown": "# Getting Started\n\nNode.js is...",
+  "language": "en",
+  "readingMinutes": 4,
   "tags": ["nodejs", "javascript"],
   "featured": false,
   "status": "approved",
@@ -350,8 +387,9 @@ GET /api/articles/getting-started-with-nodejs
     "name": "John Doe",
     "role": "author"
   },
+  "publishedAt": "2025-10-19T09:00:00.000Z",
   "createdAt": "2025-10-18T10:00:00.000Z",
-  "updatedAt": "2025-10-18T10:00:00.000Z"
+  "updatedAt": "2025-10-19T09:00:00.000Z"
 }
 ```
 
@@ -401,7 +439,7 @@ GET /api/articles/user/:userId
 
 **Query Parameters:** `page`, `limit`, `sortBy`, `order`
 
-**Note:** Includes unapproved articles only for that author and admins.
+**Note:** Includes unapproved articles only for that author and admins, who get the newest by `createdAt` first. Everyone else gets the most recently published first.
 
 **Example:**
 ```bash
@@ -424,7 +462,8 @@ Authorization: Bearer <token>
   "slug": "my-new-article",
   "description": "Article description here",
   "markdown": "# Article Content\n\nYour markdown content...",
-  "tags": ["nodejs", "javascript"]
+  "tags": ["nodejs", "javascript"],
+  "language": "en"  // Optional: two lowercase letters (default: "en")
 }
 ```
 
@@ -457,7 +496,7 @@ Authorization: Bearer <token>
 #### Update Article (Author/Admin)
 
 ```http
-PUT /api/articles/edit/:id
+PUT /api/articles/:id
 Authorization: Bearer <token>
 ```
 
@@ -492,14 +531,14 @@ Authorization: Bearer <token>
 - Editing again updates the same waiting changes. Only fields that differ from the live article are kept, so sending a field's live value takes it out. If nothing is left to review, the response is `200` without `pendingChanges`. An edit form should therefore start from the waiting values.
 - `409` means the article changed during the edit. Nothing was saved, so load it again and retry.
 
-**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`
+**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`, `readingMinutes`, `publishedAt`
 
 ---
 
 #### Delete Article (Author/Admin)
 
 ```http
-DELETE /api/articles/delete/:id
+DELETE /api/articles/:id
 Authorization: Bearer <token>
 ```
 
@@ -659,6 +698,7 @@ Authorization: Bearer <token>
 ```
 
 **Notes:**
+- The full text is left out, also from `pendingChanges.changes`. Get the article by ID to review it. If only the text changed, `changes` is `{}`.
 - `reviewType` is `new` for a new article and `changes` for changes to an approved one. For changes, the article's own fields are the current values and `pendingChanges.changes` has the proposed ones.
 - Send `revision` back when approving or rejecting, so the review only applies to the version you saw.
 - Sorted by submission date, newest first. Use `order=asc` for oldest first.
@@ -689,6 +729,7 @@ Approves a new article, or applies the changes waiting for an approved one.
     "_id": "507f1f77bcf86cd799439011",
     "title": "Article Title",
     "status": "approved",
+    "publishedAt": "2025-10-18T11:00:00.000Z",
     "reviewedAt": "2025-10-18T11:00:00.000Z",
     "reviewedBy": {
       "_id": "507f1f77bcf86cd799439013",
@@ -790,6 +831,8 @@ Authorization: Bearer <token>
 DELETE /api/users/:id
 Authorization: Bearer <token>
 ```
+
+The user's approved articles stay online, with `{ "name": "Former author" }` as their `author`. Their drafts, pending and rejected articles are deleted, and so are changes to the approved ones that aren't live. If the request fails, send it again to finish.
 
 **Rate Limit:** 3 requests per hour
 
@@ -915,9 +958,10 @@ The author and admins can edit and delete in every status.
 | Register and login, together | 5 requests | 15 minutes |
 | Article Creation | 10 requests | 1 hour |
 | Role changes and user deletion, together | 3 requests | 1 hour |
-| All requests | 100 requests | 15 minutes |
+| Reading articles, slugs and tags | 1,000 requests | 15 minutes |
+| All other requests, together | 100 requests | 15 minutes |
 
-Limits are per IP address. Failed requests count too, including an article that does not pass validation.
+Limits are per IP address. Reading covers the lists of all articles and of one user's, single articles, slugs and tags, with or without a token. It doesn't count towards the 100 other requests. My articles and the review queue do. Failed requests count too, including an article that does not pass validation.
 
 ---
 
@@ -1007,7 +1051,7 @@ Authorization: Bearer <token>
 # See rejectionReason
 
 # 8. Revise and resubmit
-PUT /api/articles/edit/:id
+PUT /api/articles/:id
 Authorization: Bearer <token>
 { "markdown": "Updated content..." }
 

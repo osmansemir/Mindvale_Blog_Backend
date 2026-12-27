@@ -22,7 +22,7 @@ SHOW=1 pnpm test:curl
 | `4-review.sh` | Submit, approve, reject, and who sees unapproved articles |
 | `5-queued-edits.sh` | Edits to approved articles: wait, approve, reject, withdraw |
 | `6-lists.sh` | Search, filters, sorting, pages |
-| `7-general.sh` | Errors, headers, creating an admin, rate limits |
+| `7-general.sh` | Errors, headers, creating an admin, filling in fields, rate limits |
 
 Edits that race an approval are covered by `pnpm test`, which can send requests at the same moment.
 
@@ -79,7 +79,7 @@ curl -s -o /dev/null -w '%{http_code}\n' "$API/articles/my-article"
 
 ```bash
 # The edit waits for review: 202
-curl -s -w '%{http_code}\n' -o /dev/null -X PUT "$API/articles/edit/$ID" -H "Authorization: Bearer $AUTHOR" \
+curl -s -w '%{http_code}\n' -o /dev/null -X PUT "$API/articles/$ID" -H "Authorization: Bearer $AUTHOR" \
   -H "Content-Type: application/json" -d '{"title":"A better title"}'
 
 # Visitors still get the original, the author also sees what is waiting
@@ -98,7 +98,7 @@ curl -s -X POST "$API/articles/$ID/reject" -H "Authorization: Bearer $ADMIN" -H 
 # No token: 401
 curl -s -X POST "$API/articles" | jq
 # Another author: 403
-curl -s -X DELETE "$API/articles/delete/$ID" -H "Authorization: Bearer $OTHER" | jq
+curl -s -X DELETE "$API/articles/$ID" -H "Authorization: Bearer $OTHER" | jq
 ```
 
 ### Useful curl options

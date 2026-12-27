@@ -28,7 +28,10 @@ export const submit = (user, article) =>
   request("POST", `/articles/${article._id}/submit`, { token: user.token });
 
 export const edit = (user, article, body) =>
-  request("PUT", `/articles/edit/${article._id}`, { token: user.token, body });
+  request("PUT", `/articles/${article._id}`, { token: user.token, body });
+
+export const remove = (user, article) =>
+  request("DELETE", `/articles/${article._id}`, { token: user?.token });
 
 export const approve = (user, article, revision) =>
   request("POST", `/articles/${article._id}/approve`, {

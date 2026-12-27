@@ -33,6 +33,7 @@ const SORTABLE_FIELDS = [
   "updatedAt",
   "submittedAt",
   "reviewedAt",
+  "publishedAt",
 ];
 
 /**

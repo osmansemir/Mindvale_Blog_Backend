@@ -1,9 +1,5 @@
 import express from "express";
 import {
-  getArticles,
-  getArticleById,
-  getArticle,
-  getUserArticles,
   createArticle,
   updateArticle,
   deleteArticle,
@@ -13,21 +9,17 @@ import {
   approveArticle,
   rejectArticle,
   withdrawChanges,
-  getSlugs,
-  getTags,
 } from "../controllers/articleController.js";
 import {
   protect,
   authorizeRoles,
   authorizeOwnership,
-  optionalAuth,
 } from "../middleware/authMiddleware.js";
 import { validate, validateParams } from "../middleware/validateRequest.js";
 import {
   createArticleSchema,
   updateArticleSchema,
   articleIdSchema,
-  articleSlugSchema,
   approveArticleSchema,
   rejectArticleSchema,
 } from "../validators/articleValidators.js";
@@ -35,28 +27,6 @@ import { createArticleLimiter } from "../middleware/rateLimiter.js";
 
 const router = express.Router();
 
-// Public routes (with optional auth for admin status filtering)
-router.get("/", optionalAuth, getArticles); // GET all approved (or filter by status if admin)
-router.get("/slugs", getSlugs); // GET all slugs
-router.get("/tags", getTags); // GET all tags
-router.get(
-  "/user/:id",
-  optionalAuth,
-  validateParams(articleIdSchema),
-  getUserArticles,
-); // GET all articles of one user
-router.get(
-  "/:slug",
-  optionalAuth,
-  validateParams(articleSlugSchema),
-  getArticle,
-); // GET one by slug
-router.get(
-  "/by-id/:id",
-  optionalAuth,
-  validateParams(articleIdSchema),
-  getArticleById,
-); // GET one by Id
 router.post(
   "/",
   protect,
@@ -66,7 +36,7 @@ router.post(
   createArticle,
 ); // POST create
 router.put(
-  "/edit/:id",
+  "/:id",
   protect,
   authorizeRoles("admin", "author"),
   validateParams(articleIdSchema),
@@ -75,7 +45,7 @@ router.put(
   updateArticle,
 ); // PUT update
 router.delete(
-  "/delete/:id",
+  "/:id",
   protect,
   authorizeRoles("admin", "author"),
   validateParams(articleIdSchema),

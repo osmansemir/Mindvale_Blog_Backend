@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { DEFAULT_LANGUAGE } from "../utils/language.js";
 
 // An author's edits to an approved article, waiting for review or rejected
 const pendingChangesSchema = new mongoose.Schema(
@@ -10,6 +11,7 @@ const pendingChangesSchema = new mongoose.Schema(
       tags: { type: [String], default: undefined },
       description: String,
       markdown: String,
+      language: String,
       featured: Boolean,
     },
     // Replaced on every edit, so a review can name the version it is about
@@ -21,7 +23,8 @@ const pendingChangesSchema = new mongoose.Schema(
     reviewedAt: Date,
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
-  { _id: false },
+  // Changes to only the text are an empty object in lists, not a missing one
+  { _id: false, minimize: false },
 );
 
 const articleSchema = new mongoose.Schema(
@@ -56,6 +59,12 @@ const articleSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    language: {
+      type: String,
+      default: DEFAULT_LANGUAGE,
+    },
+    // Calculated from the markdown whenever it changes
+    readingMinutes: Number,
     featured: {
       type: Boolean,
       default: false,
@@ -82,6 +91,11 @@ const articleSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+    // Set by the first approval and never changed afterwards
+    publishedAt: {
+      type: Date,
+      default: null,
+    },
     pendingChanges: {
       type: pendingChangesSchema,
       select: false, // Never public: only load it for the author and admins
@@ -89,6 +103,13 @@ const articleSchema = new mongoose.Schema(
   },
   {
     timestamps: true, // adds createdAt and updatedAt automatically
+    toJSON: {
+      // A populated author is null if their account was deleted
+      transform: (doc, article) => {
+        if (article.author === null) article.author = { name: "Former author" };
+        return article;
+      },
+    },
   },
 );
 

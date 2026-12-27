@@ -79,7 +79,7 @@ test("no other response shows non-admins the reviewer's email", async () => {
     );
   }
   for (const response of [
-    await request("PUT", `/articles/edit/${rejected._id}`, {
+    await request("PUT", `/articles/${rejected._id}`, {
       token: author.token,
       body: { title: "A better title" },
     }),

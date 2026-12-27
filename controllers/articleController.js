@@ -56,17 +56,6 @@ export const getArticles = async (req, res, next) => {
       query.$or = [{ title: searchFilter }, { description: searchFilter }];
     }
 
-    // Date range filter
-    if (req.query.startDate || req.query.endDate) {
-      query.createdAt = {};
-      if (req.query.startDate) {
-        query.createdAt.$gte = new Date(req.query.startDate);
-      }
-      if (req.query.endDate) {
-        query.createdAt.$lte = new Date(req.query.endDate);
-      }
-    }
-
     // Author filter
     if (req.query.author) {
       query.author = req.query.author;
@@ -80,8 +69,22 @@ export const getArticles = async (req, res, next) => {
       query.status = "approved"; // Default: only show approved articles
     }
 
+    // Only approved articles have a publish date
+    const dateField = query.status === "approved" ? "publishedAt" : "createdAt";
+
+    // Date range filter
+    if (req.query.startDate || req.query.endDate) {
+      query[dateField] = {};
+      if (req.query.startDate) {
+        query[dateField].$gte = new Date(req.query.startDate);
+      }
+      if (req.query.endDate) {
+        query[dateField].$lte = new Date(req.query.endDate);
+      }
+    }
+
     // Sort options (default: newest first)
-    const { field, order } = getSortParams(req.query);
+    const { field, order } = getSortParams(req.query, dateField);
 
     // Execute query with pagination
     const [articles, total] = await Promise.all([
@@ -131,8 +134,11 @@ export const getUserArticles = async (req, res, next) => {
     const canViewAll = canViewUnapproved(req.user, req.params.id);
     if (!canViewAll) query.status = "approved";
 
-    // Sort options (default: newest first)
-    const { field, order } = getSortParams(req.query);
+    // Sort options (default: newest first). Drafts have no publish date
+    const { field, order } = getSortParams(
+      req.query,
+      canViewAll ? "createdAt" : "publishedAt",
+    );
 
     // Execute query with pagination
     const [articles, total] = await Promise.all([
@@ -276,6 +282,7 @@ export const updateArticle = async (req, res, next) => {
       "rejectionReason",
       "pendingChanges",
       "readingMinutes",
+      "publishedAt",
     ];
 
     // Filter out protected fields from request body
@@ -606,6 +613,7 @@ export const approveArticle = async (req, res, next) => {
       ? await approveChanges(article, revision, req.user)
       : await reviewNewArticle(article, revision, {
           status: "approved",
+          publishedAt: article.publishedAt ?? new Date(),
           reviewedAt: new Date(),
           reviewedBy: req.user._id,
           rejectionReason: null,

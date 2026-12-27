@@ -75,7 +75,7 @@ check "the author sees the reason, but not the reviewer's email" 200 \
   '.data[0].rejectionReason == "Please add more details" and .data[0].reviewedBy.name == "Adam Admin" and (.data[0].reviewedBy | has("email") | not)'
 call POST "/articles/$ARTICLE/submit" "$AUTHOR"
 check "the author can resubmit, which clears the reason" 200 \
-  '.article.status == "pending" and .article.rejectionReason == null'
+  '.article.status == "pending" and .article.rejectionReason == null and .article.publishedAt == null'
 
 section "Approve"
 get_revision
@@ -94,6 +94,7 @@ check "approving needs a token" 401
 call POST "/articles/$ARTICLE/approve" "$ADMIN" "$(review_body)"
 check "an admin can approve the latest one" 200 \
   '.article.status == "approved" and .article.title == "Edited during the review"'
+check "which sets the publish date" 200 '.article.publishedAt != null'
 call GET /articles/review-me
 check "it is public, without the author's email" 200 '.author.name == "Anna Author" and (.author | has("email") | not)'
 call GET /articles/review-me "$ADMIN"

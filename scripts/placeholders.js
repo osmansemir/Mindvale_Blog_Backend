@@ -395,6 +395,7 @@ const buildArticle = (item, users, reviewer) => {
     author: users[author]._id,
     status,
     submittedAt,
+    publishedAt: status === "approved" ? reviewedAt : null,
     reviewedAt,
     reviewedBy: isReviewed ? reviewer._id : null,
     rejectionReason: status === "rejected" ? REASON : null,

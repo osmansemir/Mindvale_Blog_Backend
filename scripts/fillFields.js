@@ -24,6 +24,10 @@ const getMissingFields = (article) => ({
   ...(article.readingMinutes == null && {
     readingMinutes: getReadingMinutes(article.markdown),
   }),
+  ...(article.status === "approved" &&
+    article.publishedAt == null && {
+      publishedAt: article.reviewedAt ?? article.createdAt,
+    }),
 });
 
 const findUpdates = async () => {
@@ -45,8 +49,13 @@ const findUpdates = async () => {
   return updates;
 };
 
+const formatValue = (value) =>
+  value instanceof Date ? value.toISOString() : value;
+
 const describeUpdate = ({ slug, fields }) => {
-  const values = Object.entries(fields).map(([name, value]) => `${name} ${value}`);
+  const values = Object.entries(fields).map(
+    ([name, value]) => `${name} ${formatValue(value)}`,
+  );
   return `  ${slug}: ${values.join(", ")}`;
 };
 

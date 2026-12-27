@@ -34,7 +34,8 @@ list "by title, A to Z" "sortBy=title" '["list-a","list-b","list-c"]'
 call GET "/articles?$MINE&sortBy=title&order=desc"
 check "by title, Z to A" 200 '[.data[].slug] == ["list-c","list-b","list-a"]'
 call GET "/articles?$MINE"
-check "newest first by default" 200 '[.data[].slug] == ["list-c","list-b","list-a"]'
+check "most recently published first by default" 200 \
+  '[.data[].slug] == ["list-c","list-b","list-a"] and all(.data[]; .publishedAt != null)'
 for sort in unknown '$bad' pendingChanges.changes.title; do
   call GET "/articles?$MINE&sortBy=$sort"
   check "sortBy=$sort uses the default order" 200 '[.data[].slug] == ["list-c","list-b","list-a"]'

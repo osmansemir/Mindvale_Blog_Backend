@@ -32,7 +32,7 @@ const read = async ({ _id }) => {
 const makeOld = ({ _id }, dates = {}) =>
   mongoose.connection.collection("articles").updateOne(
     { _id: new mongoose.Types.ObjectId(_id) },
-    { $unset: { readingMinutes: 1 }, $set: dates },
+    { $unset: { readingMinutes: 1, publishedAt: 1 }, $set: dates },
   );
 
 test("missing reading times are shown first and only written when told to", async () => {
@@ -52,12 +52,38 @@ test("missing reading times are shown first and only written when told to", asyn
 
   assert.match(await fillFields("--write"), /Updated 2 articles/);
   // Everything else stays as it is, including updatedAt
-  assert.deepEqual(await read(article), { ...before, readingMinutes: 2 });
+  assert.deepEqual(await read(article), {
+    ...before,
+    readingMinutes: 2,
+    publishedAt: before.reviewedAt,
+  });
   assert.equal((await read(draft)).readingMinutes, 1);
 
   const after = await read(article);
   assert.match(await fillFields("--write"), /Every article is up to date/);
   assert.deepEqual(await read(article), after);
+});
+
+test("only approved articles get a publish date, from their review or creation", async () => {
+  const reviewed = await publish(author, admin);
+  const notReviewed = await publish(author, admin);
+  const published = await publish(author, admin);
+  const draft = await createDraft(author);
+  const reviewedAt = new Date("2024-05-06T07:08:09.000Z");
+  const createdAt = new Date("2023-04-05T06:07:08.000Z");
+  await makeOld(reviewed, { reviewedAt, createdAt });
+  await makeOld(notReviewed, { reviewedAt: null, createdAt });
+  await makeOld(draft, { createdAt });
+
+  const preview = await fillFields();
+  assert.match(preview, new RegExp(`${reviewed.slug}: .*publishedAt 2024-05-06`));
+  await fillFields("--write");
+
+  const dateOf = async (article) => (await read(article)).publishedAt;
+  assert.equal(await dateOf(reviewed), reviewedAt.toISOString());
+  assert.equal(await dateOf(notReviewed), createdAt.toISOString());
+  assert.equal(await dateOf(published), published.publishedAt);
+  assert.equal(await dateOf(draft), null);
 });
 
 test("unknown options are refused", async () => {

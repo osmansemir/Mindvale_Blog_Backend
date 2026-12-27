@@ -85,6 +85,11 @@ const articleSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+    // Set by the first approval and never changed afterwards
+    publishedAt: {
+      type: Date,
+      default: null,
+    },
     pendingChanges: {
       type: pendingChangesSchema,
       select: false, // Never public: only load it for the author and admins

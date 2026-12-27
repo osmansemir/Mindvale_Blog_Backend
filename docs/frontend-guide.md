@@ -74,6 +74,8 @@ An admin's edit answers `200` and is live immediately.
 - Paginated lists return `{ data, pagination }`. `limit` is at most 100. `/articles/slugs`, `/articles/tags` and `/users` return plain arrays.
 - No list has `markdown`, the full text. Get a single article for that.
 - `readingMinutes` is how long an article takes to read. The API calculates it from the live text.
+- Show `publishedAt` as the date of an article, not `createdAt`, which is when its draft was started. It never changes after the first approval and is `null` before.
+- Public lists start with the most recently published, and `startDate` and `endDate` use that date. My articles, and a user's articles when read by that user or an admin, start with the newest `createdAt`.
 - An unknown `sortBy` is not an error. It uses the default order.
 - `email` of an author is only included for admins, and on responses to an author's own articles in the author endpoints. Do not rely on it elsewhere.
 - `markdown` of a single article is returned as it was written. Sanitize the HTML you render from it.

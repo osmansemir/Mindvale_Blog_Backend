@@ -127,6 +127,7 @@ pnpm fill-fields --write  # Makes the changes
 It fills in:
 
 - `readingMinutes`, calculated from the text
+- `publishedAt` of approved articles: the date of their review, or of their creation if there is none
 
 It uses the same `MONGO_URI` as the app and prints which database that is. It only fills in what is missing, so it can safely run again.
 
@@ -273,11 +274,11 @@ GET /api/articles
 - `tags` - Filter by tags (comma-separated)
 - `featured` - Filter featured articles (true/false)
 - `author` - Filter by author ID
-- `startDate` - Filter by creation date (YYYY-MM-DD)
-- `endDate` - Filter by creation date (YYYY-MM-DD)
-- `sortBy` - Sort field (default: createdAt): title, slug, description, featured, status, author, createdAt, updatedAt, submittedAt or reviewedAt. Any other value uses the default
+- `startDate` - Filter by publish date (YYYY-MM-DD)
+- `endDate` - Filter by publish date (YYYY-MM-DD)
+- `sortBy` - Sort field (default: publishedAt): title, slug, description, featured, status, author, createdAt, updatedAt, submittedAt, reviewedAt or publishedAt. Any other value uses the default
 - `order` - Sort order: asc/desc (default: desc)
-- `status` - Filter by status (admin only)
+- `status` - Filter by status (admin only). For articles that aren't approved, the date filters and the default order use `createdAt`
 
 **Examples:**
 ```bash
@@ -297,7 +298,7 @@ GET /api/articles?featured=true
 GET /api/articles?startDate=2025-01-01&endDate=2025-12-31
 
 # Combined filters
-GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sortBy=createdAt&order=desc
+GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sortBy=publishedAt&order=desc
 ```
 
 **Response (200):**
@@ -318,8 +319,9 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
         "name": "John Doe",
         "role": "author"
       },
+      "publishedAt": "2025-10-19T09:00:00.000Z",
       "createdAt": "2025-10-18T10:00:00.000Z",
-      "updatedAt": "2025-10-18T10:00:00.000Z"
+      "updatedAt": "2025-10-19T09:00:00.000Z"
     }
   ],
   "pagination": {
@@ -336,6 +338,8 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
 ```
 
 **Note:** No list includes `markdown`, the full text. Get a single article for that. `readingMinutes` is how long it takes to read, at 200 words per minute.
+
+**Note:** `publishedAt` is when the article was first approved. Later edits don't change it, and it is `null` for articles that were never approved.
 
 **Note:** Public users only see approved articles. Admins can filter by status. The author's `email` is only included for admins, here and in the other article read endpoints below.
 
@@ -369,8 +373,9 @@ GET /api/articles/getting-started-with-nodejs
     "name": "John Doe",
     "role": "author"
   },
+  "publishedAt": "2025-10-19T09:00:00.000Z",
   "createdAt": "2025-10-18T10:00:00.000Z",
-  "updatedAt": "2025-10-18T10:00:00.000Z"
+  "updatedAt": "2025-10-19T09:00:00.000Z"
 }
 ```
 
@@ -420,7 +425,7 @@ GET /api/articles/user/:userId
 
 **Query Parameters:** `page`, `limit`, `sortBy`, `order`
 
-**Note:** Includes unapproved articles only for that author and admins.
+**Note:** Includes unapproved articles only for that author and admins, who get the newest by `createdAt` first. Everyone else gets the most recently published first.
 
 **Example:**
 ```bash
@@ -511,7 +516,7 @@ Authorization: Bearer <token>
 - Editing again updates the same waiting changes. Only fields that differ from the live article are kept, so sending a field's live value takes it out. If nothing is left to review, the response is `200` without `pendingChanges`. An edit form should therefore start from the waiting values.
 - `409` means the article changed during the edit. Nothing was saved, so load it again and retry.
 
-**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`, `readingMinutes`
+**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`, `readingMinutes`, `publishedAt`
 
 ---
 
@@ -709,6 +714,7 @@ Approves a new article, or applies the changes waiting for an approved one.
     "_id": "507f1f77bcf86cd799439011",
     "title": "Article Title",
     "status": "approved",
+    "publishedAt": "2025-10-18T11:00:00.000Z",
     "reviewedAt": "2025-10-18T11:00:00.000Z",
     "reviewedBy": {
       "_id": "507f1f77bcf86cd799439013",

@@ -102,6 +102,13 @@ const articleSchema = new mongoose.Schema(
   },
   {
     timestamps: true, // adds createdAt and updatedAt automatically
+    toJSON: {
+      // A populated author is null if their account was deleted
+      transform: (doc, article) => {
+        if (article.author === null) article.author = { name: "Former author" };
+        return article;
+      },
+    },
   },
 );
 

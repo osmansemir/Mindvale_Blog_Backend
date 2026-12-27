@@ -1,3 +1,4 @@
+import Article from "../models/Article.js";
 import User from "../models/User.js";
 import { createError } from "../utils/createError.js";
 
@@ -20,10 +21,24 @@ export const getUserByID = async (req, res, next) => {
   }
 };
 
+// Keep what is published, and delete everything else the user wrote
+const removeUnpublishedWork = async (author) => {
+  await Article.deleteMany({ author, status: { $ne: "approved" } });
+  await Article.updateMany(
+    { author },
+    { $unset: { pendingChanges: 1 } },
+    { timestamps: false }, // The live articles don't change
+  );
+};
+
 export const deleteUser = async (req, res, next) => {
   try {
-    const deleted = await User.findByIdAndDelete(req.params.id);
-    if (!deleted) throw createError(404, "User not found");
+    const user = await User.findById(req.params.id);
+    if (!user) throw createError(404, "User not found");
+
+    // The account goes last, so that deleting it again can finish a failed attempt
+    await removeUnpublishedWork(user._id);
+    await user.deleteOne();
     res.json({ message: "User deleted successfully" });
   } catch (err) {
     next(err);

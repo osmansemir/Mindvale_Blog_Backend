@@ -79,6 +79,7 @@ An admin's edit answers `200` and is live immediately.
 - Public lists start with the most recently published, and `startDate` and `endDate` use that date. My articles, and a user's articles when read by that user or an admin, start with the newest `createdAt`.
 - `GET /articles?language=en,de` only returns articles in those languages. It combines with the other filters.
 - An unknown `sortBy` is not an error. It uses the default order.
+- `author` is always there. If the account was deleted, it is `{ "name": "Former author" }` without an `_id`, so only link to the author's articles when there is an `_id`. Only admins can still edit or delete such an article.
 - `email` of an author is only included for admins, and on responses to an author's own articles in the author endpoints. Do not rely on it elsewhere.
 - `markdown` of a single article is returned as it was written. Sanitize the HTML you render from it.
 

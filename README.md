@@ -350,6 +350,8 @@ GET /api/articles?search=tutorial&tags=nodejs&featured=true&page=1&limit=10&sort
 
 **Note:** `publishedAt` is when the article was first approved. Later edits don't change it, and it is `null` for articles that were never approved.
 
+**Note:** `author` is never `null`. If the account was deleted, it is `{ "name": "Former author" }`, without an `_id`.
+
 **Note:** Public users only see approved articles. Admins can filter by status. The author's `email` is only included for admins, here and in the other article read endpoints below.
 
 ---
@@ -827,6 +829,8 @@ Authorization: Bearer <token>
 DELETE /api/users/:id
 Authorization: Bearer <token>
 ```
+
+The user's approved articles stay online, with `{ "name": "Former author" }` as their `author`. Their drafts, pending and rejected articles are deleted, and so are changes to the approved ones that aren't live. If the request fails, send it again to finish.
 
 **Rate Limit:** 3 requests per hour
 

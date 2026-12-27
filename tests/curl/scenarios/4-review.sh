@@ -79,7 +79,7 @@ check "the author can resubmit, which clears the reason" 200 \
 
 section "Approve"
 get_revision
-call PUT "/articles/edit/$ARTICLE" "$AUTHOR" '{"title":"Edited during the review"}'
+call PUT "/articles/$ARTICLE" "$AUTHOR" '{"title":"Edited during the review"}'
 call POST "/articles/$ARTICLE/approve" "$ADMIN" "$(review_body)"
 check "an outdated revision cannot be approved" 409
 call POST "/articles/$ARTICLE/reject" "$ADMIN" "$(reject_body)"

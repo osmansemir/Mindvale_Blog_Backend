@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { request, signIn, useApi } from "./helpers/api.js";
-import { createDraft } from "./helpers/articles.js";
+import { createDraft, publish, remove } from "./helpers/articles.js";
 
 useApi();
 
@@ -16,7 +16,7 @@ beforeEach(async () => {
 });
 
 const edit = (user, body) =>
-  request("PUT", `/articles/edit/${draft._id}`, { token: user.token, body });
+  request("PUT", `/articles/${draft._id}`, { token: user.token, body });
 
 const readDraft = async () => {
   const { body } = await request("GET", `/articles/by-id/${draft._id}`, {
@@ -73,4 +73,33 @@ test("an edit with only protected fields is refused", async () => {
 
   assert.equal(status, 400);
   assert.equal((await readDraft()).status, "draft");
+});
+
+test("only the author and admins can delete an article", async () => {
+  assert.equal((await remove(undefined, draft)).status, 401);
+  assert.equal((await remove(await signIn("user"), draft)).status, 403);
+  assert.equal((await remove(otherAuthor, draft)).status, 403);
+  assert.equal((await readDraft()).title, draft.title);
+
+  assert.equal((await remove(author, draft)).status, 200);
+  assert.equal((await remove(author, draft)).status, 404);
+  const second = await createDraft(author);
+  assert.equal((await remove(await signIn("admin"), second)).status, 200);
+});
+
+test("the old edit and delete paths are gone", async () => {
+  const article = await publish(author, await signIn("admin"));
+
+  for (const [method, path] of [
+    ["PUT", `/articles/edit/${article._id}`],
+    ["DELETE", `/articles/delete/${article._id}`],
+  ]) {
+    const { status } = await request(method, path, {
+      token: author.token,
+      body: { title: "New title" },
+    });
+    assert.equal(status, 404);
+  }
+  const { body } = await request("GET", `/articles/${article.slug}`);
+  assert.equal(body.title, article.title);
 });

@@ -41,46 +41,52 @@ call POST /articles "$AUTHOR" "" -H "Content-Type: application/json" --data-bina
 check "markdown of 100,001 characters is too long" 400 '.errors[0].field == "markdown"'
 
 section "Edit drafts"
-call PUT "/articles/edit/$DRAFT" "$AUTHOR" '{"title":"Edited title"}'
+call PUT "/articles/$DRAFT" "$AUTHOR" '{"title":"Edited title"}'
 check "an author can edit their draft directly" 200 '.title == "Edited title" and .status == "draft"'
-call PUT "/articles/edit/$DRAFT" "$ADMIN" '{"featured":true}'
+call PUT "/articles/$DRAFT" "$ADMIN" '{"featured":true}'
 check "an admin can edit any article" 200 '.featured == true and .title == "Edited title"'
-call PUT "/articles/edit/$DRAFT" "$OTHER" '{"title":"Not yours"}'
+call PUT "/articles/$DRAFT" "$OTHER" '{"title":"Not yours"}'
 check "another author cannot edit it" 403
-call PUT "/articles/edit/$DRAFT" "$USER_TOKEN" '{"title":"Not yours"}'
+call PUT "/articles/$DRAFT" "$USER_TOKEN" '{"title":"Not yours"}'
 check "a user cannot edit it" 403
-call PUT "/articles/edit/$DRAFT" "" '{"title":"Not yours"}'
+call PUT "/articles/$DRAFT" "" '{"title":"Not yours"}'
 check "editing needs a token" 401
-call PUT "/articles/edit/$DRAFT" "$AUTHOR" '{"title":"Kept","status":"approved","author":"507f1f77bcf86cd799439011","$set":{"status":"approved"}}'
+call PUT "/articles/$DRAFT" "$AUTHOR" '{"title":"Kept","status":"approved","author":"507f1f77bcf86cd799439011","$set":{"status":"approved"}}'
 check "an edit cannot change protected fields" 200 \
   '.title == "Kept" and .status == "draft" and .author._id == $id' --arg id "$AUTHOR_ID"
-call PUT "/articles/edit/$DRAFT" "$AUTHOR" '{"status":"approved"}'
+call PUT "/articles/$DRAFT" "$AUTHOR" '{"status":"approved"}'
 check "an edit with only protected fields is refused" 400
-call PUT "/articles/edit/$DRAFT" "$AUTHOR" '{}'
+call PUT "/articles/$DRAFT" "$AUTHOR" '{}'
 check "an empty edit is refused" 400
-call PUT "/articles/edit/$DRAFT" "$AUTHOR" '{"title":"Hi"}'
+call PUT "/articles/$DRAFT" "$AUTHOR" '{"title":"Hi"}'
 check "an edit follows the same rules as a new article" 400 '.errors[0].field == "title"'
-call PUT "/articles/edit/$DRAFT" "$AUTHOR" '{"slug":"by-an-admin"}'
+call PUT "/articles/$DRAFT" "$AUTHOR" '{"slug":"by-an-admin"}'
 check "an edit cannot take another article's slug" 400
-call PUT "/articles/edit/$UNKNOWN_ID" "$AUTHOR" '{"title":"Nothing here"}'
+call PUT "/articles/$UNKNOWN_ID" "$AUTHOR" '{"title":"Nothing here"}'
 check "editing an unknown article is not found" 404
-call PUT /articles/edit/not-an-id "$AUTHOR" '{"title":"Nothing here"}'
+call PUT /articles/not-an-id "$AUTHOR" '{"title":"Nothing here"}'
 check "editing with an invalid ID is refused" 400
 
 section "Delete articles"
 draft "$AUTHOR" to-delete
-call DELETE "/articles/delete/$ARTICLE"
+call DELETE "/articles/$ARTICLE"
 check "deleting needs a token" 401
-call DELETE "/articles/delete/$ARTICLE" "$OTHER"
+call DELETE "/articles/$ARTICLE" "$OTHER"
 check "another author cannot delete it" 403
-call DELETE "/articles/delete/$ARTICLE" "$AUTHOR"
+call DELETE "/articles/$ARTICLE" "$AUTHOR"
 check "an author can delete their article" 200
 call GET "/articles/by-id/$ARTICLE" "$AUTHOR"
 check "it is gone" 404
-call DELETE "/articles/delete/$ARTICLE" "$AUTHOR"
+call DELETE "/articles/$ARTICLE" "$AUTHOR"
 check "deleting it again is not found" 404
-call DELETE /articles/delete/not-an-id "$AUTHOR"
+call DELETE /articles/not-an-id "$AUTHOR"
 check "deleting with an invalid ID is refused" 400
 draft "$AUTHOR" deleted-by-admin
-call DELETE "/articles/delete/$ARTICLE" "$ADMIN"
+call DELETE "/articles/$ARTICLE" "$ADMIN"
 check "an admin can delete any article" 200
+
+section "Old paths"
+call PUT "/articles/edit/$DRAFT" "$AUTHOR" '{"title":"Old path"}'
+check "the old path for editing is gone" 404
+call DELETE "/articles/delete/$DRAFT" "$AUTHOR"
+check "the old path for deleting is gone" 404

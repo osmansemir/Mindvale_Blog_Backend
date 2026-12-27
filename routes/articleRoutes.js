@@ -66,7 +66,7 @@ router.post(
   createArticle,
 ); // POST create
 router.put(
-  "/edit/:id",
+  "/:id",
   protect,
   authorizeRoles("admin", "author"),
   validateParams(articleIdSchema),
@@ -75,7 +75,7 @@ router.put(
   updateArticle,
 ); // PUT update
 router.delete(
-  "/delete/:id",
+  "/:id",
   protect,
   authorizeRoles("admin", "author"),
   validateParams(articleIdSchema),

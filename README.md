@@ -457,7 +457,7 @@ Authorization: Bearer <token>
 #### Update Article (Author/Admin)
 
 ```http
-PUT /api/articles/edit/:id
+PUT /api/articles/:id
 Authorization: Bearer <token>
 ```
 
@@ -499,7 +499,7 @@ Authorization: Bearer <token>
 #### Delete Article (Author/Admin)
 
 ```http
-DELETE /api/articles/delete/:id
+DELETE /api/articles/:id
 Authorization: Bearer <token>
 ```
 
@@ -1007,7 +1007,7 @@ Authorization: Bearer <token>
 # See rejectionReason
 
 # 8. Revise and resubmit
-PUT /api/articles/edit/:id
+PUT /api/articles/:id
 Authorization: Bearer <token>
 { "markdown": "Updated content..." }
 

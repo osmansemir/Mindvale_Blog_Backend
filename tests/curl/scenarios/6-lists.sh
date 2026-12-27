@@ -4,7 +4,7 @@ section "Lists: filters"
 published "$OTHER" list-a '{"title":"Apple C++ (part 1)","tags":["fruit","c++"]}'
 published "$OTHER" list-b '{"title":"Banana guide","tags":["fruit"]}'
 published "$OTHER" list-c '{"title":"Carrot guide","tags":["food & drink"],"description":"Nothing like an apple"}'
-call PUT "/articles/edit/$ARTICLE" "$ADMIN" '{"featured":true}'
+call PUT "/articles/$ARTICLE" "$ADMIN" '{"featured":true}'
 MINE="author=$OTHER_ID"
 
 list() { # list NAME QUERY EXPECTED_SLUGS [curl options for encoded values...]

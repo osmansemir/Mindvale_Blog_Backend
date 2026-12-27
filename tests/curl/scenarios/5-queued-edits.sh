@@ -1,9 +1,9 @@
 # shellcheck shell=bash disable=SC2154
 section "Edit an approved article"
 published "$AUTHOR" live-article '{"title":"Original title","tags":["original"]}'
-call PUT "/articles/edit/$ARTICLE" "$AUTHOR" '{"title":"Original title"}'
+call PUT "/articles/$ARTICLE" "$AUTHOR" '{"title":"Original title"}'
 check "an edit that changes nothing does not wait" 200 'has("pendingChanges") | not'
-call PUT "/articles/edit/$ARTICLE" "$AUTHOR" '{"title":"Secret title","slug":"secret-slug"}'
+call PUT "/articles/$ARTICLE" "$AUTHOR" '{"title":"Secret title","slug":"secret-slug"}'
 check "an author's edit waits, and the reply says so" 202 \
   '.title == "Original title" and .pendingChanges.status == "pending" and .pendingChanges.changes == {title:"Secret title",slug:"secret-slug"}'
 for path in "/articles/by-id/$ARTICLE" /articles/live-article "/articles?limit=100" \
@@ -23,9 +23,9 @@ for path in "/articles/by-id/$ARTICLE" /articles/live-article; do
 done
 call GET "/articles/my/articles?limit=100" "$AUTHOR"
 check "the author's own list shows them" 200 '.data[] | select(.slug == "live-article") | .pendingChanges.changes.title == "Secret title"'
-call PUT "/articles/edit/$ARTICLE" "$AUTHOR" '{"tags":["changed"]}'
+call PUT "/articles/$ARTICLE" "$AUTHOR" '{"tags":["changed"]}'
 check "editing again adds to the same changes" 202 '.pendingChanges.changes | keys == ["slug","tags","title"]'
-call PUT "/articles/edit/$ARTICLE" "$OTHER" '{"title":"Not yours"}'
+call PUT "/articles/$ARTICLE" "$OTHER" '{"title":"Not yours"}'
 check "another author cannot edit it" 403
 call GET "/articles/admin/pending?limit=100" "$ADMIN"
 check "the queue shows current and proposed values" 200 \
@@ -37,12 +37,12 @@ call POST "/articles/$ARTICLE/approve" "$ADMIN"
 check "the revision is required" 400
 call POST "/articles/$ARTICLE/approve" "$AUTHOR" "$(review_body)"
 check "the author cannot approve them" 403
-call PUT "/articles/edit/$ARTICLE" "$AUTHOR" '{"title":"Newer title"}'
+call PUT "/articles/$ARTICLE" "$AUTHOR" '{"title":"Newer title"}'
 call POST "/articles/$ARTICLE/approve" "$ADMIN" "$(review_body)"
 check "an outdated revision is refused" 409
 call GET /articles/live-article
 check "and the live article is unchanged" 200 '.title == "Original title"'
-call PUT "/articles/edit/$ARTICLE" "$ADMIN" '{"featured":true}'
+call PUT "/articles/$ARTICLE" "$ADMIN" '{"featured":true}'
 check "an admin's edit goes live immediately" 200 '.featured == true and .title == "Original title"'
 get_revision
 call POST "/articles/$ARTICLE/approve" "$ADMIN" "$(review_body)"
@@ -57,7 +57,7 @@ check "they cannot be approved twice" 400
 
 section "Slug taken while waiting"
 published "$AUTHOR" slug-owner
-call PUT "/articles/edit/$ARTICLE" "$AUTHOR" '{"slug":"wanted-slug"}'
+call PUT "/articles/$ARTICLE" "$AUTHOR" '{"slug":"wanted-slug"}'
 WAITING=$ARTICLE
 draft "$OTHER" wanted-slug
 ARTICLE=$WAITING
@@ -83,7 +83,7 @@ call GET "/articles/admin/pending?limit=100" "$ADMIN"
 check "they leave the queue" 200 '[.data[].slug] | index("slug-owner") == null'
 call POST "/articles/$ARTICLE/approve" "$ADMIN" "$(review_body)"
 check "rejected changes cannot be approved" 400
-call PUT "/articles/edit/$ARTICLE" "$AUTHOR" '{"slug":"free-slug"}'
+call PUT "/articles/$ARTICLE" "$AUTHOR" '{"slug":"free-slug"}'
 check "editing again puts them back in the queue, without the reason" 202 \
   '.pendingChanges.status == "pending" and (.pendingChanges | has("rejectionReason") | not)'
 

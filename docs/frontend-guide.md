@@ -49,7 +49,7 @@ An author's edit does not go live. It waits for an admin while the original stay
 
 **Author screen**
 
-1. `PUT /articles/edit/:id` answers `202`. The body is the **live** article plus `pendingChanges`. Show "waiting for review" and do not present the edit as published.
+1. `PUT /articles/:id` answers `202`. The body is the **live** article plus `pendingChanges`. Show "waiting for review" and do not present the edit as published.
 2. Fill the edit form with `{ ...article, ...article.pendingChanges?.changes }`. Starting from the live values would take the waiting ones out again.
 3. `200` without `pendingChanges` means nothing differs from the live version, so nothing is waiting.
 4. `pendingChanges.status` is `pending` or `rejected`. If rejected, show `pendingChanges.rejectionReason`. Editing again resubmits it.

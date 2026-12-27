@@ -79,7 +79,7 @@ curl -s -o /dev/null -w '%{http_code}\n' "$API/articles/my-article"
 
 ```bash
 # The edit waits for review: 202
-curl -s -w '%{http_code}\n' -o /dev/null -X PUT "$API/articles/edit/$ID" -H "Authorization: Bearer $AUTHOR" \
+curl -s -w '%{http_code}\n' -o /dev/null -X PUT "$API/articles/$ID" -H "Authorization: Bearer $AUTHOR" \
   -H "Content-Type: application/json" -d '{"title":"A better title"}'
 
 # Visitors still get the original, the author also sees what is waiting
@@ -98,7 +98,7 @@ curl -s -X POST "$API/articles/$ID/reject" -H "Authorization: Bearer $ADMIN" -H 
 # No token: 401
 curl -s -X POST "$API/articles" | jq
 # Another author: 403
-curl -s -X DELETE "$API/articles/delete/$ID" -H "Authorization: Bearer $OTHER" | jq
+curl -s -X DELETE "$API/articles/$ID" -H "Authorization: Bearer $OTHER" | jq
 ```
 
 ### Useful curl options

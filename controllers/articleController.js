@@ -34,9 +34,6 @@ const changesReviewerFor = (user) => ({
 
 // Lists leave out the full text, which is only sent with a single article
 const LIST_FIELDS = "-__v -markdown";
-// Who reviewed an article, and why it was rejected, is not for visitors
-const REVIEW_FIELDS = ["reviewedBy", "rejectionReason"];
-const PUBLIC_LIST_FIELDS = `${LIST_FIELDS} ${REVIEW_FIELDS.map((f) => `-${f}`).join(" ")}`;
 const LIST_FIELDS_WITH_CHANGES = `${LIST_FIELDS} +pendingChanges -pendingChanges.changes.markdown`;
 
 // Get all articles with pagination
@@ -101,7 +98,7 @@ export const getArticles = async (req, res, next) => {
         .skip(skip)
         .limit(limit)
         .populate("author", authorFieldsFor(req.user)) // Populate author details
-        .select(req.user?.role === "admin" ? LIST_FIELDS : PUBLIC_LIST_FIELDS),
+        .select(LIST_FIELDS),
       Article.countDocuments(query),
     ]);
 
@@ -154,7 +151,7 @@ export const getUserArticles = async (req, res, next) => {
         .limit(limit)
         .populate("author", authorFieldsFor(req.user)) // Populate author details
         .populate(changesReviewerFor(req.user))
-        .select(canViewAll ? LIST_FIELDS_WITH_CHANGES : PUBLIC_LIST_FIELDS),
+        .select(canViewAll ? LIST_FIELDS_WITH_CHANGES : LIST_FIELDS),
       Article.countDocuments(query),
     ]);
 
@@ -176,13 +173,8 @@ const findVisibleArticle = async (filter, user) => {
     throw createError(404, "Article not found");
   }
 
-  if (canViewAll) return article;
-
-  const visible = article.toJSON();
-  for (const field of ["pendingChanges", ...REVIEW_FIELDS]) {
-    delete visible[field];
-  }
-  return visible;
+  if (!canViewAll) article.pendingChanges = undefined;
+  return article;
 };
 
 // Get a single article by slug

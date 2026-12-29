@@ -83,7 +83,6 @@ An admin's edit answers `200` and is live immediately. If the author has changes
 - Public lists start with the most recently published, and `startDate` and `endDate` use that date. My articles, and a user's articles when read by that user or an admin, start with the newest `createdAt`.
 - `GET /articles?language=en,de` only returns articles in those languages. It combines with the other filters.
 - `author` (one user ID), `status` (`draft`, `pending`, `approved` or `rejected`), `startDate` and `endDate` must be valid and given once, on the public list and on my articles. Otherwise the answer is a `400` with `errors`. Leave a filter out rather than sending it empty.
-- Visitors don't get `reviewedBy` or `rejectionReason` of an article. The author and admins still do.
 - An unknown `sortBy` is not an error. It uses the default order.
 - `author` is always there. If the account was deleted, it is `{ "name": "Former author" }` without an `_id`, so only link to the author's articles when there is an `_id`. Only admins can still edit or delete such an article.
 - `email` of an author is only included for admins, and on responses to an author's own articles in the author endpoints. Do not rely on it elsewhere.

@@ -11,7 +11,7 @@ PORT=5000 pnpm test:curl --serve
 
 This needs `curl` and `jq`. It starts the real API on `http://localhost:5000/api` with a temporary database, placeholder articles in every status, and rate limits turned off. It prints a password and tokens for an admin, two authors and a user. Pages on `http://localhost:3000` and `http://localhost:5173` may call it.
 
-Against any other server, the frontend's address must be in the API's `ALLOWED_ORIGINS`. Otherwise the answer has no CORS headers, and the browser reports a CORS error. With `NODE_ENV=development`, pages on `localhost` and `127.0.0.1` may call it on any port, but no other site.
+Against any other server, the frontend's address must be in the API's `ALLOWED_ORIGINS`, or match its `ALLOWED_ORIGIN_PATTERN`, which lets preview deployments call it. Otherwise the answer has no CORS headers, and the browser reports a CORS error. With `NODE_ENV=development`, pages on `localhost` and `127.0.0.1` may call it on any port, but no other site.
 
 ## Signing in
 

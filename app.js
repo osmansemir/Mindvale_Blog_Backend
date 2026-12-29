@@ -7,6 +7,7 @@ import articleRoutes from "./routes/articleRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import errorHandler from "./middleware/errorMiddleware.js";
+import logger from "./utils/logger.js";
 import { apiLimiter } from "./middleware/rateLimiter.js";
 import {
   morganMiddleware,
@@ -32,6 +33,22 @@ app.use(
 const isLocalOrigin = (origin) =>
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 
+/**
+ * Whether an origin matches ALLOWED_ORIGIN_PATTERN, such as the preview
+ * deployments of the frontend, whose addresses change with every deploy.
+ * The pattern must match the whole origin. Unset, or invalid, matches nothing.
+ */
+const matchesOriginPattern = (origin) => {
+  const pattern = process.env.ALLOWED_ORIGIN_PATTERN?.trim();
+  if (!pattern) return false;
+  try {
+    return new RegExp(`^(?:${pattern})$`).test(origin);
+  } catch {
+    logger.warn("⚠️  ALLOWED_ORIGIN_PATTERN is not a valid pattern, so it is ignored");
+    return false;
+  }
+};
+
 // CORS Configuration
 const corsOptions = {
   origin: (origin, callback) => {
@@ -45,6 +62,7 @@ const corsOptions = {
 
     if (
       allowedOrigins.includes(origin) ||
+      matchesOriginPattern(origin) ||
       (process.env.NODE_ENV === "development" && isLocalOrigin(origin))
     ) {
       callback(null, true);

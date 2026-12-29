@@ -169,6 +169,10 @@ JWT_SECRET=your_super_secret_jwt_key_change_this_in_production
 
 # CORS Configuration (comma-separated)
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
+
+# Optional: a pattern for more origins, such as Vercel previews. It must
+# match the whole origin. Leave it unset to allow only ALLOWED_ORIGINS.
+# ALLOWED_ORIGIN_PATTERN=https://mindvale-blog-frontend-[a-z0-9-]+-osmanshek-2009s-projects\.vercel\.app
 ```
 
 ## 📚 API Endpoints

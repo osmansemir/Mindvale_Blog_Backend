@@ -15,13 +15,18 @@ import {
   authorizeRoles,
   authorizeOwnership,
 } from "../middleware/authMiddleware.js";
-import { validate, validateParams } from "../middleware/validateRequest.js";
+import {
+  validate,
+  validateParams,
+  validateQuery,
+} from "../middleware/validateRequest.js";
 import {
   createArticleSchema,
   updateArticleSchema,
   articleIdSchema,
   approveArticleSchema,
   rejectArticleSchema,
+  articleListQuerySchema,
 } from "../validators/articleValidators.js";
 import { createArticleLimiter } from "../middleware/rateLimiter.js";
 
@@ -54,7 +59,12 @@ router.delete(
 ); // DELETE one
 
 // Draft workflow routes
-router.get("/my/articles", protect, getMyArticles); // GET author's own articles (all statuses)
+router.get(
+  "/my/articles",
+  protect,
+  validateQuery(articleListQuerySchema),
+  getMyArticles,
+); // GET author's own articles (all statuses)
 router.post(
   "/:id/submit",
   protect,

@@ -9,6 +9,51 @@ export const languageSchema = z
   .string(LANGUAGE_MESSAGE)
   .regex(/^[a-z]{2}$/, LANGUAGE_MESSAGE);
 
+// Paths under /articles that a slug would hide, so no article can use them
+export const RESERVED_SLUGS = ["slugs", "tags", "by-id", "user", "my", "admin"];
+
+/** Rules of a slug, added to a string schema */
+const slugRules = (schema) =>
+  schema
+    .min(3, "Slug must be at least 3 characters")
+    .max(200, "Slug must not exceed 200 characters")
+    .regex(
+      /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+      "Slug must be lowercase, alphanumeric, and can contain hyphens",
+    )
+    .refine((slug) => !RESERVED_SLUGS.includes(slug), {
+      error: (issue) => `The slug "${issue.input}" is reserved`,
+    })
+    .trim();
+
+const ARTICLE_STATUSES = ["draft", "pending", "approved", "rejected"];
+const OBJECT_ID = /^[a-f\d]{24}$/i;
+
+/** A query value that must appear at most once */
+const singleValue = (message) => z.string(message);
+
+/**
+ * Validation schema for the filters of article lists. Other keys pass through.
+ * Express 5 parses queries into strings already, but checking them here
+ * keeps operators like $ne away from MongoDB if that ever changes.
+ */
+export const articleListQuerySchema = z.looseObject({
+  author: singleValue("Author must be given once")
+    .regex(OBJECT_ID, "Invalid author ID format")
+    .optional(),
+  status: z
+    .enum(ARTICLE_STATUSES, {
+      error: `Status must be one of: ${ARTICLE_STATUSES.join(", ")}`,
+    })
+    .optional(),
+  startDate: singleValue("Start date must be given once")
+    .refine((date) => !Number.isNaN(Date.parse(date)), "Invalid start date")
+    .optional(),
+  endDate: singleValue("End date must be given once")
+    .refine((date) => !Number.isNaN(Date.parse(date)), "Invalid end date")
+    .optional(),
+});
+
 /**
  * Validation schema for creating an article
  */
@@ -18,14 +63,7 @@ export const createArticleSchema = z.object({
     .max(200, "Title must not exceed 200 characters")
     .trim(),
 
-  slug: requiredString("Slug is required", "Slug must be a string")
-    .min(3, "Slug must be at least 3 characters")
-    .max(200, "Slug must not exceed 200 characters")
-    .regex(
-      /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
-      "Slug must be lowercase, alphanumeric, and can contain hyphens",
-    )
-    .trim(),
+  slug: slugRules(requiredString("Slug is required", "Slug must be a string")),
 
   description: requiredString(
     "Description is required",
@@ -72,16 +110,7 @@ export const updateArticleSchema = z
       .trim()
       .optional(),
 
-    slug: z
-      .string()
-      .min(3, "Slug must be at least 3 characters")
-      .max(200, "Slug must not exceed 200 characters")
-      .regex(
-        /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
-        "Slug must be lowercase, alphanumeric, and can contain hyphens",
-      )
-      .trim()
-      .optional(),
+    slug: slugRules(z.string()).optional(),
 
     description: z
       .string()

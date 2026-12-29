@@ -103,3 +103,60 @@ test("the old edit and delete paths are gone", async () => {
   const { body } = await request("GET", `/articles/${article.slug}`);
   assert.equal(body.title, article.title);
 });
+
+test("only admins can feature an article", async () => {
+  const byAuthor = await edit(author, { featured: true });
+  assert.equal(byAuthor.status, 400); // Nothing else to change
+  const withTitle = await edit(author, { featured: true, title: "New title" });
+  assert.equal(withTitle.status, 200);
+  assert.equal(withTitle.body.featured, false);
+
+  const byAdmin = await edit(await signIn("admin"), { featured: true });
+  assert.equal(byAdmin.status, 200);
+  assert.equal((await readDraft()).featured, true);
+});
+
+test("an author cannot feature their published article through a change", async () => {
+  const admin = await signIn("admin");
+  const article = await publish(author, admin);
+
+  const { status, body } = await request("PUT", `/articles/${article._id}`, {
+    token: author.token,
+    body: { featured: true, title: "Waiting title" },
+  });
+  assert.equal(status, 202);
+  assert.deepEqual(body.pendingChanges.changes, { title: "Waiting title" });
+});
+
+test("an author can delete their unpublished articles but not a published one", async () => {
+  const admin = await signIn("admin");
+  const article = await publish(author, admin);
+
+  const { status, body } = await remove(author, article);
+  assert.equal(status, 403);
+  assert.equal(body.message, "Only an admin can delete a published article");
+  const { status: readStatus } = await request("GET", `/articles/${article.slug}`);
+  assert.equal(readStatus, 200);
+
+  assert.equal((await remove(admin, article)).status, 200);
+  assert.equal((await remove(author, draft)).status, 200);
+});
+
+test("slugs that would hide other paths are refused", async () => {
+  for (const slug of ["slugs", "tags"]) {
+    const created = await request("POST", "/articles", {
+      token: author.token,
+      body: {
+        title: "Reserved",
+        slug,
+        description: "A description that is long enough",
+        markdown: "# Some markdown content",
+      },
+    });
+    assert.equal(created.status, 400, slug);
+    assert.equal(created.body.errors[0].message, `The slug "${slug}" is reserved`);
+
+    assert.equal((await edit(author, { slug })).status, 400, slug);
+  }
+  assert.equal((await readDraft()).slug, draft.slug);
+});

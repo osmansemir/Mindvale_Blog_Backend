@@ -408,3 +408,38 @@ describe("withdrawing waiting changes", () => {
     assert.equal((await withdraw(author)).status, 400);
   });
 });
+
+describe("an admin's edit while changes are waiting", () => {
+  test("refuses a review of the changes as they were before", async () => {
+    await edit(author, article, { title: "Author's title", tags: ["new"] });
+    const [before] = await reviewQueue(admin);
+
+    const adminEdit = await edit(admin, article, { title: "Admin's title" });
+    assert.equal(adminEdit.status, 200);
+
+    const outdated = await approve(admin, article, before.revision);
+    assert.equal(outdated.status, 409);
+    assert.equal((await read()).title, "Admin's title");
+
+    // Still waiting, under a new revision, for a review that sees the edit
+    const [after] = await reviewQueue(admin);
+    assert.notEqual(after.revision, before.revision);
+    assert.deepEqual((await read(author)).pendingChanges.changes, {
+      title: "Author's title",
+      tags: ["new"],
+    });
+  });
+
+  test("drops the changes it already made", async () => {
+    await edit(author, article, { title: "Agreed title", tags: ["new"] });
+
+    await edit(admin, article, { title: "Agreed title" });
+    assert.deepEqual((await read(author)).pendingChanges.changes, {
+      tags: ["new"],
+    });
+
+    await edit(admin, article, { tags: ["new"] });
+    assert.equal("pendingChanges" in (await read(author)), false);
+    assert.deepEqual(await reviewQueue(admin), []);
+  });
+});

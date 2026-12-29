@@ -34,3 +34,20 @@ test("an admin who changes a role gets the updated user back", async () => {
   assert.equal("password" in body.user, false);
   assert.equal(await currentRole(user), "admin");
 });
+
+test("an admin cannot delete their own account", async () => {
+  const admin = await signIn("admin");
+
+  const { status, body } = await request("DELETE", `/users/${admin.id}`, {
+    token: admin.token,
+  });
+  assert.equal(status, 403);
+  assert.match(body.message, /another admin/);
+  assert.equal(await currentRole(admin), "admin");
+
+  const otherAdmin = await signIn("admin");
+  const deletion = await request("DELETE", `/users/${admin.id}`, {
+    token: otherAdmin.token,
+  });
+  assert.equal(deletion.status, 200);
+});

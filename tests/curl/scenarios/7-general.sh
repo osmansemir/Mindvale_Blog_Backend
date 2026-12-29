@@ -6,9 +6,9 @@ call PATCH /articles "$AUTHOR" '{}'
 check "an unsupported method is not found" 404
 call POST /auth/login "" '{"email":'
 check "malformed JSON is refused" 400 '.success == false and (has("stack") | not)'
-article too-big | jq -c --rawfile m <(head -c 11000000 /dev/zero | tr '\0' a) '.markdown = $m' >"$WORK/big.json"
+article too-big | jq -c --rawfile m <(head -c 600000 /dev/zero | tr '\0' a) '.markdown = $m' >"$WORK/big.json"
 call POST /articles "$AUTHOR" "" -H "Content-Type: application/json" --data-binary "@$WORK/big.json"
-check "a body over 10 MB is refused" 413
+check "a body over 512 KB is refused" 413
 
 section "Headers"
 call GET /articles "" "" -H "Origin: http://allowed.example"
@@ -50,11 +50,11 @@ check "the 6th is refused" 429 '.message | test("15 minutes")'
 call POST /auth/login "" '{}' -H "CF-Connecting-IP: 203.0.113.9"
 check "a forged visitor address does not help" 429
 for attempt in 1 2 3; do call PUT /users/me/upgrade-to-author "$AUTHOR"; done
-check "the 3rd role change is still answered" 400
+check "the 3rd upgrade is still answered" 400
 call PUT /users/me/upgrade-to-author "$AUTHOR"
 check "the 4th is refused" 429
 call DELETE "/users/$UNKNOWN_ID" "$ADMIN"
-check "deleting users shares that limit" 429
+check "deleting users has a limit of its own, per admin" 404
 for attempt in 1 2 3 4 5 6 7 8 9 10; do call POST /articles "$AUTHOR" '{}'; done
 check "the 10th new article is still answered" 400
 call POST /articles "$AUTHOR" '{}'

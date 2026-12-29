@@ -54,6 +54,9 @@ export const useApi = () => {
   });
 };
 
+/** Address of the running API, for requests that need the raw response */
+export const getBaseUrl = () => baseUrl;
+
 /** Connection string of the temporary database, for commands run as a process */
 export const getDatabaseUri = () => databaseUri;
 

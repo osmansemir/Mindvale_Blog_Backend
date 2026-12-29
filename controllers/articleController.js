@@ -34,6 +34,9 @@ const changesReviewerFor = (user) => ({
 
 // Lists leave out the full text, which is only sent with a single article
 const LIST_FIELDS = "-__v -markdown";
+// Who reviewed an article, and why it was rejected, is not for visitors
+const REVIEW_FIELDS = ["reviewedBy", "rejectionReason"];
+const PUBLIC_LIST_FIELDS = `${LIST_FIELDS} ${REVIEW_FIELDS.map((f) => `-${f}`).join(" ")}`;
 const LIST_FIELDS_WITH_CHANGES = `${LIST_FIELDS} +pendingChanges -pendingChanges.changes.markdown`;
 
 // Get all articles with pagination
@@ -98,7 +101,7 @@ export const getArticles = async (req, res, next) => {
         .skip(skip)
         .limit(limit)
         .populate("author", authorFieldsFor(req.user)) // Populate author details
-        .select(LIST_FIELDS),
+        .select(req.user?.role === "admin" ? LIST_FIELDS : PUBLIC_LIST_FIELDS),
       Article.countDocuments(query),
     ]);
 
@@ -122,9 +125,7 @@ export const getSlugs = async (req, res, next) => {
 // Get all tags
 export const getTags = async (req, res, next) => {
   try {
-    const articles = await Article.find({ status: "approved" }).select("tags");
-    const tags = [...new Set(articles.flatMap((article) => article.tags))];
-    res.json(tags);
+    res.json(await Article.distinct("tags", { status: "approved" }));
   } catch (err) {
     next(err);
   }
@@ -153,7 +154,7 @@ export const getUserArticles = async (req, res, next) => {
         .limit(limit)
         .populate("author", authorFieldsFor(req.user)) // Populate author details
         .populate(changesReviewerFor(req.user))
-        .select(canViewAll ? LIST_FIELDS_WITH_CHANGES : LIST_FIELDS),
+        .select(canViewAll ? LIST_FIELDS_WITH_CHANGES : PUBLIC_LIST_FIELDS),
       Article.countDocuments(query),
     ]);
 
@@ -175,8 +176,13 @@ const findVisibleArticle = async (filter, user) => {
     throw createError(404, "Article not found");
   }
 
-  if (!canViewAll) article.pendingChanges = undefined;
-  return article;
+  if (canViewAll) return article;
+
+  const visible = article.toJSON();
+  for (const field of ["pendingChanges", ...REVIEW_FIELDS]) {
+    delete visible[field];
+  }
+  return visible;
 };
 
 // Get a single article by slug
@@ -271,6 +277,36 @@ const queueChanges = async (article, edit) => {
   return updatedArticle;
 };
 
+/**
+ * Build the update for an admin's direct edit. Changes an author has waiting
+ * were compared with the old live article: those the edit now matches are
+ * dropped, and the rest get a new revision, so that a review of the old
+ * comparison is refused and cannot undo the admin's edit.
+ * @returns {Object} MongoDB update
+ */
+const withWaitingChangesUpdated = (article, fields) => {
+  const { pendingChanges, ...live } = article.toObject();
+  if (!pendingChanges) return { $set: fields };
+
+  const newLive = { ...live, ...fields };
+  const changes = Object.fromEntries(
+    Object.entries(pendingChanges.changes ?? {}).filter(
+      ([field, value]) =>
+        value !== undefined && !isDeepStrictEqual(value, newLive[field]),
+    ),
+  );
+  if (Object.keys(changes).length === 0) {
+    return { $set: fields, $unset: { pendingChanges: 1 } };
+  }
+  return {
+    $set: {
+      ...fields,
+      "pendingChanges.changes": changes,
+      "pendingChanges.revision": randomUUID(),
+    },
+  };
+};
+
 // Update an article
 export const updateArticle = async (req, res, next) => {
   try {
@@ -290,6 +326,10 @@ export const updateArticle = async (req, res, next) => {
       "readingMinutes",
       "publishedAt",
     ];
+
+    // Only admins choose which articles are featured. Authors' forms may
+    // still send the field, so it is ignored rather than refused.
+    if (req.user.role !== "admin") protectedFields.push("featured");
 
     // Filter out protected fields from request body
     const updateData = Object.keys(req.body)
@@ -315,6 +355,7 @@ export const updateArticle = async (req, res, next) => {
       return res.status(queued.pendingChanges ? 202 : 200).json(queued);
     }
 
+    const fields = withReadingMinutes(updateData);
     const updatedArticle = await Article.findOneAndUpdate(
       // An approval in the meantime must not let this edit skip the review
       {
@@ -324,8 +365,10 @@ export const updateArticle = async (req, res, next) => {
           article.status === "draft"
             ? { $in: ["draft", null] }
             : article.status,
+        // Matches only if the author's waiting changes are still as read
+        "pendingChanges.revision": article.pendingChanges?.revision ?? null,
       },
-      withReadingMinutes(updateData),
+      withWaitingChangesUpdated(article, fields),
       { returnDocument: "after", runValidators: true }, // return the updated doc
     )
       .populate("author", "name email role") // Populate author details
@@ -341,8 +384,17 @@ export const updateArticle = async (req, res, next) => {
 // Delete an article
 export const deleteArticle = async (req, res, next) => {
   try {
-    const deleted = await Article.findByIdAndDelete(req.params.id);
-    if (!deleted) return res.status(404).json({ message: "Article not found" });
+    // Like their edits, removing a published article is up to an admin
+    const filter = { _id: req.params.id };
+    if (req.user.role !== "admin") filter.status = { $ne: "approved" };
+
+    const deleted = await Article.findOneAndDelete(filter);
+    if (!deleted) {
+      const exists = await Article.exists({ _id: req.params.id });
+      throw exists
+        ? createError(403, "Only an admin can delete a published article")
+        : createError(404, "Article not found");
+    }
     res.json({ message: "Article deleted successfully" });
   } catch (err) {
     next(err);

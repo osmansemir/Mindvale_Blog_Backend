@@ -1,9 +1,4 @@
 import winston from "winston";
-import path from "path";
-import { fileURLToPath } from "url";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 // Define log levels
 const levels = {
@@ -26,48 +21,30 @@ const colors = {
 // Tell winston about our colors
 winston.addColors(colors);
 
-// Define format
-const format = winston.format.combine(
+// Readable, coloured lines for development, and plain JSON lines in
+// production, where the host collects the console output
+const developmentFormat = winston.format.combine(
   winston.format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
   winston.format.colorize({ all: true }),
   winston.format.printf(
     (info) => `${info.timestamp} [${info.level}]: ${info.message}`,
   ),
 );
+const productionFormat = winston.format.combine(
+  winston.format.timestamp(),
+  winston.format.json(),
+);
 
-// Define transports
+// Only the console: files on the host's disk would be lost at each deploy
+// and grow without limit until then
 const transports = [
-  // Console transport
   new winston.transports.Console({
-    format,
+    format:
+      process.env.NODE_ENV === "production"
+        ? productionFormat
+        : developmentFormat,
   }),
 ];
-
-// Add file transports in production
-if (process.env.NODE_ENV === "production") {
-  // Error logs
-  transports.push(
-    new winston.transports.File({
-      filename: path.join(__dirname, "../logs/error.log"),
-      level: "error",
-      format: winston.format.combine(
-        winston.format.timestamp(),
-        winston.format.json(),
-      ),
-    }),
-  );
-
-  // Combined logs
-  transports.push(
-    new winston.transports.File({
-      filename: path.join(__dirname, "../logs/combined.log"),
-      format: winston.format.combine(
-        winston.format.timestamp(),
-        winston.format.json(),
-      ),
-    }),
-  );
-}
 
 // Create logger
 const logger = winston.createLogger({

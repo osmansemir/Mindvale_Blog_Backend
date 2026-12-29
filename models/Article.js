@@ -113,4 +113,10 @@ const articleSchema = new mongoose.Schema(
   },
 );
 
+// Indexes for the lists and the review queue
+articleSchema.index({ status: 1, publishedAt: -1 });
+articleSchema.index({ author: 1, createdAt: -1 });
+articleSchema.index({ tags: 1 });
+articleSchema.index({ "pendingChanges.status": 1 }, { sparse: true });
+
 export default mongoose.model("Article", articleSchema);

@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import cors from "cors";
 import helmet from "helmet";
 import publicArticleRoutes from "./routes/publicArticleRoutes.js";
@@ -27,6 +28,10 @@ app.use(
   }),
 );
 
+// Development servers of the frontend run on this computer, on any port
+const isLocalOrigin = (origin) =>
+  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+
 // CORS Configuration
 const corsOptions = {
   origin: (origin, callback) => {
@@ -40,11 +45,13 @@ const corsOptions = {
 
     if (
       allowedOrigins.includes(origin) ||
-      process.env.NODE_ENV === "development"
+      (process.env.NODE_ENV === "development" && isLocalOrigin(origin))
     ) {
       callback(null, true);
     } else {
-      callback(new Error("Not allowed by CORS"));
+      // No CORS headers: the browser refuses the response. This is not a
+      // server error, so it is neither logged nor answered with a 500.
+      callback(null, false);
     }
   },
   credentials: true, // Allow cookies to be sent
@@ -58,8 +65,17 @@ app.use(captureResponseBody);
 if (process.env.NODE_ENV === "development") app.use(morganMiddleware);
 
 // Body parser
-app.use(express.json({ limit: "10mb" })); // Parse incoming JSON with size limit
-app.use(express.urlencoded({ extended: true, limit: "10mb" })); // Parse URL-encoded data
+// The largest valid request is an article of 100,000 characters
+app.use(express.json({ limit: "512kb" })); // Parse incoming JSON with size limit
+app.use(express.urlencoded({ extended: true, limit: "512kb" })); // Parse URL-encoded data
+
+// Health check for the host, outside every rate limit
+app.get("/api/health", (req, res) => {
+  const connected = mongoose.connection.readyState === 1;
+  res
+    .status(connected ? 200 : 503)
+    .json({ status: connected ? "ok" : "unavailable" });
+});
 
 // Public reading has its own rate limit, so it is mounted before the general one
 app.use("/api/articles", publicArticleRoutes);

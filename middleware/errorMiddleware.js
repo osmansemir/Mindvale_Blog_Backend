@@ -1,5 +1,8 @@
 import logger from "../utils/logger.js";
 
+export const SERVER_ERROR_MESSAGE =
+  "Something went wrong on our side. Please try again later.";
+
 const errorHandler = (err, req, res, next) => {
   let statusCode = err.statusCode || 500;
   let message = err.message || "Internal Server Error";
@@ -35,8 +38,12 @@ const errorHandler = (err, req, res, next) => {
     message = "Your token has expired. Please log in again.";
   }
 
-  // Stack traces are only for the server logs, never for clients
-  if (statusCode >= 500) logger.error(err.stack || message);
+  // Details of server errors are only for the server logs, never for clients.
+  // Their messages can name database hosts or missing settings.
+  if (statusCode >= 500) {
+    logger.error(err.stack || message);
+    message = SERVER_ERROR_MESSAGE;
+  }
 
   res.status(statusCode).json({
     success: false,

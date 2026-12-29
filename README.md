@@ -177,6 +177,14 @@ Building a client? Start with the [frontend guide](docs/frontend-guide.md).
 
 Base URL: `http://localhost:5000/api`
 
+### Health
+
+```http
+GET /api/health
+```
+
+`200` with `{ "status": "ok" }` while the database is connected, otherwise `503` with `{ "status": "unavailable" }`. It has no rate limit, so the host can use it as its health check.
+
 ### Authentication
 
 #### Register User
@@ -207,7 +215,7 @@ POST /api/auth/register
 }
 ```
 
-**Rate Limit:** 5 requests per 15 minutes
+**Rate Limit:** 5 registrations per 15 minutes
 
 ---
 
@@ -239,7 +247,7 @@ POST /api/auth/login
 }
 ```
 
-**Rate Limit:** 5 requests per 15 minutes
+**Rate Limit:** 5 failed logins per 15 minutes. Successful logins don't count.
 
 ---
 
@@ -283,12 +291,14 @@ GET /api/articles
 - `tags` - Filter by tags (comma-separated)
 - `language` - Filter by language (comma-separated), such as `en,de`
 - `featured` - Filter featured articles (true/false)
-- `author` - Filter by author ID
+- `author` - Filter by author ID (one ID)
 - `startDate` - Filter by publish date (YYYY-MM-DD)
 - `endDate` - Filter by publish date (YYYY-MM-DD)
 - `sortBy` - Sort field (default: publishedAt): title, slug, description, featured, status, author, createdAt, updatedAt, submittedAt, reviewedAt or publishedAt. Any other value uses the default
 - `order` - Sort order: asc/desc (default: desc)
-- `status` - Filter by status (admin only). For articles that aren't approved, the date filters and the default order use `createdAt`
+- `status` - Filter by status (admin only): draft, pending, approved or rejected. For articles that aren't approved, the date filters and the default order use `createdAt`
+
+An invalid `author`, `status`, `startDate` or `endDate`, or one given more than once, is a `400` with `errors`. The same applies to `GET /api/articles/my/articles`.
 
 **Examples:**
 ```bash
@@ -489,7 +499,8 @@ Authorization: Bearer <token>
 
 **Notes:**
 - New articles always start with `status: "draft"`.
-- `featured` is ignored here. Set it by updating the article.
+- `featured` is ignored here. An admin sets it by updating the article.
+- Slugs can't be `slugs`, `tags`, `by-id`, `user`, `my` or `admin`, which are paths of their own.
 
 ---
 
@@ -530,8 +541,9 @@ Authorization: Bearer <token>
 - Authors can only update their own articles. Admins can update any article, and their edits go live immediately.
 - Editing again updates the same waiting changes. Only fields that differ from the live article are kept, so sending a field's live value takes it out. If nothing is left to review, the response is `200` without `pendingChanges`. An edit form should therefore start from the waiting values.
 - `409` means the article changed during the edit. Nothing was saved, so load it again and retry.
+- When an admin edits an article whose author has changes waiting, the changes that the edit already made are dropped and the rest get a new `revision`. A review of the older revision is then refused with `409`.
 
-**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`, `readingMinutes`, `publishedAt`
+**Protected Fields:** Cannot update `author`, `status`, `createdAt`, `updatedAt`, `_id`, `reviewedBy`, `reviewedAt`, `submittedAt`, `rejectionReason`, `pendingChanges`, `readingMinutes`, `publishedAt`. Authors can't change `featured` either: it is ignored in their edits.
 
 ---
 
@@ -548,6 +560,9 @@ Authorization: Bearer <token>
   "message": "Article deleted successfully"
 }
 ```
+
+**Notes:**
+- Authors can delete their own drafts, pending and rejected articles. A published article can only be deleted by an admin: for its author, the answer is `403`.
 
 ---
 
@@ -834,7 +849,9 @@ Authorization: Bearer <token>
 
 The user's approved articles stay online, with `{ "name": "Former author" }` as their `author`. Their drafts, pending and rejected articles are deleted, and so are changes to the approved ones that aren't live. If the request fails, send it again to finish.
 
-**Rate Limit:** 3 requests per hour
+Admins can't delete their own account here, so that an admin always remains.
+
+**Rate Limit:** 50 role changes and deletions per admin per hour
 
 ---
 
@@ -858,7 +875,7 @@ Authorization: Bearer <token>
 }
 ```
 
-**Rate Limit:** 3 requests per hour
+**Rate Limit:** 3 requests per account per hour
 
 ---
 
@@ -889,7 +906,7 @@ Authorization: Bearer <token>
 }
 ```
 
-**Rate Limit:** 3 requests per hour
+**Rate Limit:** 50 role changes and deletions per admin per hour
 
 **Note:** Admins cannot change their own role.
 
@@ -944,10 +961,10 @@ The article keeps the status `approved` throughout, and its current slug until a
 |--------|-----------|-------------------|
 | **draft** | Author + Admin | Edit, Delete, Author: Submit |
 | **pending** | Author + Admin | Edit, Delete, Admin: Approve/Reject |
-| **approved** | Everyone | Edit (an author's edit waits for review), Delete |
+| **approved** | Everyone | Edit (an author's edit waits for review), Admin: Delete |
 | **rejected** | Author + Admin | View feedback, Edit, Delete, Author: Resubmit |
 
-The author and admins can edit and delete in every status.
+The author and admins can edit in every status. Authors can delete their articles until they are approved; after that only admins can.
 
 ---
 
@@ -955,13 +972,15 @@ The author and admins can edit and delete in every status.
 
 | Endpoint | Limit | Window |
 |----------|-------|--------|
-| Register and login, together | 5 requests | 15 minutes |
+| Failed logins | 5 requests | 15 minutes |
+| Registration | 5 requests | 15 minutes |
 | Article Creation | 10 requests | 1 hour |
-| Role changes and user deletion, together | 3 requests | 1 hour |
+| Upgrade to author, per account | 3 requests | 1 hour |
+| Role changes and user deletion, per admin | 50 requests | 1 hour |
 | Reading articles, slugs and tags | 1,000 requests | 15 minutes |
 | All other requests, together | 100 requests | 15 minutes |
 
-Limits are per IP address. Reading covers the lists of all articles and of one user's, single articles, slugs and tags, with or without a token. It doesn't count towards the 100 other requests. My articles and the review queue do. Failed requests count too, including an article that does not pass validation.
+Limits are per IP address, except the two that say otherwise. Successful logins don't count. Reading covers the lists of all articles and of one user's, single articles, slugs and tags, with or without a token. It doesn't count towards the 100 other requests. My articles and the review queue do. Failed requests count too, including an article that does not pass validation.
 
 ---
 
@@ -983,7 +1002,9 @@ All errors follow this format:
 }
 ```
 
-`errors` is only there when the request body or an ID or slug in the path is invalid.
+`errors` is only there when the request body, the query of an article list, or an ID or slug in the path is invalid.
+
+A `500` always has the same `message`. The details are only in the server's logs.
 
 ### Common Status Codes
 
@@ -996,13 +1017,14 @@ All errors follow this format:
 - `404` - Not Found
 - `409` - Conflict (the article changed since you loaded it, or the slug in the changes being approved is taken)
 - `429` - Too Many Requests (rate limit exceeded)
+- `413` - Payload Too Large (a body over 512 KB)
 - `500` - Internal Server Error
 
 ---
 
 ## 🔒 Security Features
 
-- **JWT Authentication** - Token-based auth with 1-day expiration
+- **JWT Authentication** - Token-based auth with 1-day expiration, signed and checked with HS256 only. The server doesn't start without `JWT_SECRET`, and warns if it is shorter than 32 characters
 - **Password Hashing** - bcryptjs with 10 salt rounds
 - **Rate Limiting** - Protection against brute-force attacks
 - **CORS** - Configurable allowed origins

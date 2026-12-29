@@ -62,3 +62,26 @@ export const validateParams = (schema) => {
     }
   };
 };
+
+/**
+ * Validation middleware for the query string. Express 5 does not let the
+ * query be replaced, so it is only checked.
+ * @param {ZodSchema} schema - Zod schema to validate against
+ * @returns {Function} Express middleware function
+ */
+export const validateQuery = (schema) => {
+  return (req, res, next) => {
+    const result = schema.safeParse(req.query);
+    if (result.success) return next();
+
+    return res.status(400).json({
+      success: false,
+      statusCode: 400,
+      message: "Invalid query parameters",
+      errors: result.error.issues.map((err) => ({
+        field: err.path.join("."),
+        message: err.message,
+      })),
+    });
+  };
+};

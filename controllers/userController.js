@@ -33,6 +33,14 @@ const removeUnpublishedWork = async (author) => {
 
 export const deleteUser = async (req, res, next) => {
   try {
+    // An admin always remains: only another admin can remove one
+    if (req.params.id === req.user._id.toString()) {
+      throw createError(
+        403,
+        "Cannot delete your own account here. Ask another admin to do this.",
+      );
+    }
+
     // Before the account, so that deleting it again can finish a failed attempt
     await removeUnpublishedWork(req.params.id);
     const deleted = await User.findByIdAndDelete(req.params.id);

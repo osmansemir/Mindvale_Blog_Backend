@@ -9,7 +9,7 @@ import {
 } from "../controllers/userController.js";
 import { validate, validateParams } from "../middleware/validateRequest.js";
 import { updateRoleSchema, userIdSchema } from "../validators/userValidators.js";
-import { strictLimiter } from "../middleware/rateLimiter.js";
+import { upgradeLimiter, userAdminLimiter } from "../middleware/rateLimiter.js";
 
 const router = express.Router();
 
@@ -27,7 +27,7 @@ router.delete(
   protect,
   authorizeRoles("admin"),
   validateParams(userIdSchema),
-  strictLimiter, // Strict rate limiting for account deletion
+  userAdminLimiter, // Rate limiting for account deletion
   deleteUser,
 );
 
@@ -35,7 +35,7 @@ router.delete(
 router.put(
   "/me/upgrade-to-author",
   protect,
-  strictLimiter, // Limit role upgrades to prevent abuse
+  upgradeLimiter, // Limit role upgrades to prevent abuse
   upgradeToAuthor,
 ); // Self-upgrade to author
 router.put(
@@ -44,7 +44,7 @@ router.put(
   authorizeRoles("admin"),
   validateParams(userIdSchema),
   validate(updateRoleSchema),
-  strictLimiter, // Strict rate limiting for role changes
+  userAdminLimiter, // Rate limiting for role changes
   updateUserRole,
 ); // Admin-only role changes
 

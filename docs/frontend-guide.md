@@ -11,7 +11,7 @@ PORT=5000 pnpm test:curl --serve
 
 This needs `curl` and `jq`. It starts the real API on `http://localhost:5000/api` with a temporary database, placeholder articles in every status, and rate limits turned off. It prints a password and tokens for an admin, two authors and a user. Pages on `http://localhost:3000` and `http://localhost:5173` may call it.
 
-Against any other server, the frontend's address must be in the API's `ALLOWED_ORIGINS`. Otherwise the request fails with a `500` that the browser reports as a CORS error.
+Against any other server, the frontend's address must be in the API's `ALLOWED_ORIGINS`. Otherwise the answer has no CORS headers, and the browser reports a CORS error. With `NODE_ENV=development`, pages on `localhost` and `127.0.0.1` may call it on any port, but no other site.
 
 ## Signing in
 
@@ -20,7 +20,7 @@ Against any other server, the frontend's address must be in the API's `ALLOWED_O
 - A wrong email or password is `400`, not `401`. A `401` means the token is missing, invalid or expired, so ask the user to log in again.
 - Role changes apply at once, with the same token.
 - Passwords are 8 characters to 72 **bytes**. Check bytes, not characters: `new TextEncoder().encode(password).length`. Do not trim them.
-- Register and login share a limit of 5 requests per 15 minutes. Show the message of a `429`.
+- Registering is limited to 5 per 15 minutes, and logging in to 5 **failed** attempts per 15 minutes. Successful logins don't count. Show the message of a `429`.
 
 ## Roles
 
@@ -29,7 +29,9 @@ Against any other server, the frontend's address must be in the API's `ALLOWED_O
 | Read approved articles | yes | yes | yes |
 | Become an author: `PUT /users/me/upgrade-to-author` | user | | |
 | Create articles | | yes | yes |
-| Edit, delete | | own | all |
+| Edit | | own | all |
+| Delete | | own, until approved | all |
+| Feature an article (`featured`) | | | yes |
 | Submit for review, withdraw waiting changes | | own | own |
 | Approve, reject, manage users | | | yes |
 
@@ -39,7 +41,9 @@ Always send the token when there is one. The same read endpoints then include wh
 
 `draft` → submit → `pending` → approve → `approved`, or reject → `rejected` → edit → submit again.
 
-- `featured` is ignored when creating an article. Set it with an edit.
+- `featured` is ignored when creating an article, and in authors' edits. Only an admin sets it, with an edit. Don't show the switch to authors.
+- Deleting a published article is for admins only. An author gets a `403`, so offer delete to authors only before approval.
+- Slugs can't be `slugs`, `tags`, `by-id`, `user`, `my` or `admin`. They are refused with a `400` that names the slug.
 - `language` is a two-letter lowercase code, such as `en` or `de`. Without it, a new article is `en`. Use it for the `lang` attribute of the page.
 - A slug that is already used is a `400` with the message `Duplicate value for field: slug`.
 - `rejectionReason` says why an article was rejected.
@@ -57,7 +61,7 @@ An author's edit does not go live. It waits for an admin while the original stay
 5. While it is `pending`, `DELETE /articles/:id/pending-changes` withdraws it.
 6. `409` means that the article changed during the edit. Nothing was saved, so reload it.
 
-An admin's edit answers `200` and is live immediately.
+An admin's edit answers `200` and is live immediately. If the author has changes waiting, those the edit already made are dropped, and the rest get a new `revision`. Reload the review queue afterwards: a decision with the old revision is a `409`.
 
 **Admin screen**
 
@@ -78,6 +82,7 @@ An admin's edit answers `200` and is live immediately.
 - Show `publishedAt` as the date of an article, not `createdAt`, which is when its draft was started. It never changes after the first approval and is `null` before.
 - Public lists start with the most recently published, and `startDate` and `endDate` use that date. My articles, and a user's articles when read by that user or an admin, start with the newest `createdAt`.
 - `GET /articles?language=en,de` only returns articles in those languages. It combines with the other filters.
+- `author` (one user ID), `status` (`draft`, `pending`, `approved` or `rejected`), `startDate` and `endDate` must be valid and given once, on the public list and on my articles. Otherwise the answer is a `400` with `errors`. Leave a filter out rather than sending it empty.
 - An unknown `sortBy` is not an error. It uses the default order.
 - `author` is always there. If the account was deleted, it is `{ "name": "Former author" }` without an `_id`, so only link to the author's articles when there is an `_id`. Only admins can still edit or delete such an article.
 - `email` of an author is only included for admins, and on responses to an author's own articles in the author endpoints. Do not rely on it elsewhere.
@@ -85,12 +90,14 @@ An admin's edit answers `200` and is live immediately.
 
 ## Request limits
 
-| Requests | Limit per IP address |
+| Requests | Limit per IP address, unless it says otherwise |
 |---|---|
 | Reading: `GET` on `/articles`, `/articles/slugs`, `/articles/tags`, `/articles/user/:id`, `/articles/by-id/:id` and `/articles/:slug` | 1,000 per 15 minutes |
-| Register and login, together | 5 per 15 minutes |
+| Registering | 5 per 15 minutes |
+| Failed logins | 5 per 15 minutes |
 | Creating articles | 10 per hour |
-| Role changes and deleting users, together | 3 per hour |
+| Upgrading to author | 3 per hour, **per account** |
+| Role changes and deleting users, together | 50 per hour, **per admin** |
 | Everything except reading, together | 100 per 15 minutes |
 
 Reading has a limit of its own. A server that renders pages reads for all visitors from one address, so cache what it can reuse. Every limit answers with a `429` in the usual error format.
@@ -98,3 +105,5 @@ Reading has a limit of its own. A server that renders pages reads for all visito
 ## Errors
 
 Errors have a `message` that can be shown to the user. If `errors` is present, it lists `{ field, message }` for each invalid field. List items are named like `tags.0`.
+
+A `500` always has the same general `message`, without details. A body over 512 KB is a `413`.

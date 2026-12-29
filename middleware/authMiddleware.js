@@ -3,6 +3,9 @@ import User from "../models/User.js";
 import Article from "../models/Article.js";
 import { createError } from "../utils/createError.js";
 
+// Tokens are signed and checked with this algorithm only
+export const JWT_ALGORITHM = "HS256";
+
 export const protect = async (req, res, next) => {
   let token;
 
@@ -15,7 +18,9 @@ export const protect = async (req, res, next) => {
       token = req.headers.authorization.split(" ")[1];
 
       // 2️⃣ Verify the token using your secret
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+        algorithms: [JWT_ALGORITHM],
+      });
 
       // 3️⃣ Attach the user to req (without password)
       req.user = await User.findById(decoded.id).select("-password");
@@ -73,7 +78,9 @@ export const optionalAuth = async (req, res, next) => {
       req.headers.authorization.startsWith("Bearer")
     ) {
       token = req.headers.authorization.split(" ")[1];
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+        algorithms: [JWT_ALGORITHM],
+      });
       req.user = await User.findById(decoded.id).select("-password");
     }
     // Continue regardless of token presence

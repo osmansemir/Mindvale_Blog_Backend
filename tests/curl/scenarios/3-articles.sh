@@ -92,6 +92,11 @@ check "deleting with an invalid ID is refused" 400
 draft "$AUTHOR" deleted-by-admin
 call DELETE "/articles/$ARTICLE" "$ADMIN"
 check "an admin can delete any article" 200
+published "$AUTHOR" published-to-delete
+call DELETE "/articles/$ARTICLE" "$AUTHOR"
+check "an author cannot delete a published article" 403
+call DELETE "/articles/$ARTICLE" "$ADMIN"
+check "an admin can" 200
 
 section "Old paths"
 call PUT "/articles/edit/$DRAFT" "$AUTHOR" '{"title":"Old path"}'
